@@ -1,5 +1,5 @@
 use jito_tip_distribution_core::{
-    load_mut_unchecked, load_unchecked, merkle_root_upload_config::MerkleRootUploadConfig,
+    load_unchecked, merkle_root_upload_config::MerkleRootUploadConfig,
     tip_distribution_account::TipDistributionAccount,
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
@@ -13,11 +13,8 @@ pub fn process_migrate_tda_merkle_root_upload_authority(
         return Err(ProgramError::NotEnoughAccountKeys);
     };
 
-    let tip_distribution_account = unsafe {
-        load_mut_unchecked::<TipDistributionAccount>(
-            &mut tip_distribution_account_info.borrow_unchecked_mut()[8..],
-        )?
-    };
+    let mut tip_distribution_account =
+        TipDistributionAccount::try_from_account(program_id, tip_distribution_account_info, true)?;
 
     let merkle_root_upload_config = unsafe {
         MerkleRootUploadConfig::load(program_id, merkle_root_upload_config_info, false)?;
@@ -41,6 +38,7 @@ pub fn process_migrate_tda_merkle_root_upload_authority(
     // Change the TDA's root upload authority
     tip_distribution_account.merkle_root_upload_authority =
         merkle_root_upload_config.override_authority;
+    tip_distribution_account.save(tip_distribution_account_info)?;
 
     Ok(())
 }

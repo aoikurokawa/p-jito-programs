@@ -1,15 +1,15 @@
 use change_block_builder::process_change_block_builder;
 use change_tip_receiver::process_change_tip_receiver;
 use initialize::process_initialize;
-use jito_tip_payment_core::{fees::Fees, tip_payment_account::TipPaymentAccount};
+use jito_tip_payment_core::{config::Config, fees::Fees, tip_payment_account::TipPaymentAccount};
 use jito_tip_payment_sdk::{error::TipPaymentError, instruction::JitoTipPaymentInstruction};
 use pinocchio::{
     entrypoint, error::ProgramError, sysvars::rent::Rent, AccountView, Address, ProgramResult,
 };
 use pinocchio_log::log;
 use solana_sdk_ids::{
-    bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, loader_v4, native_loader,
-    secp256r1_program,
+    bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, config, loader_v4, native_loader,
+    secp256r1_program, sysvar,
 };
 
 mod change_block_builder;
@@ -67,8 +67,65 @@ pub fn process_instruction(
     }
 }
 
+/// Block builders that may be set via `change_block_builder`, with their required commission.
+#[cfg(not(feature = "testnet"))]
+pub const ALLOWED_BLOCK_BUILDERS: &[(Address, u64)] = &[
+    // Jito block engine
+    (
+        Address::from_str_const("GSyXx6WRm2o6Qu4RWxTH17swLZKpTKQdQTS2uGcus1NF"),
+        3,
+    ),
+];
+
+/// Block builders that may be set via `change_block_builder`, with their required commission.
+#[cfg(feature = "testnet")]
+pub const ALLOWED_BLOCK_BUILDERS: &[(Address, u64)] = &[
+    // Jito testnet block engine
+    (
+        Address::from_str_const("FJJycCDD55ZJ79nrYnhR8S89bbNdawUAoCzhUQZoApVk"),
+        3,
+    ),
+];
+
+pub const TIP_ACCOUNT_SEEDS: [&[u8]; 8] = [
+    TIP_ACCOUNT_SEED_0,
+    TIP_ACCOUNT_SEED_1,
+    TIP_ACCOUNT_SEED_2,
+    TIP_ACCOUNT_SEED_3,
+    TIP_ACCOUNT_SEED_4,
+    TIP_ACCOUNT_SEED_5,
+    TIP_ACCOUNT_SEED_6,
+    TIP_ACCOUNT_SEED_7,
+];
+
+/// Validates the 8 tip payment accounts against the bumps stored in the config.
 #[inline(always)]
-unsafe fn is_program(account: &AccountView) -> bool {
+fn validate_tip_accounts(
+    program_id: &Address,
+    config: &Config,
+    tip_accounts: &[&mut AccountView; 8],
+) -> Result<(), ProgramError> {
+    let bumps = config.bumps;
+    let tip_bumps = [
+        bumps.tip_payment_account_0,
+        bumps.tip_payment_account_1,
+        bumps.tip_payment_account_2,
+        bumps.tip_payment_account_3,
+        bumps.tip_payment_account_4,
+        bumps.tip_payment_account_5,
+        bumps.tip_payment_account_6,
+        bumps.tip_payment_account_7,
+    ];
+
+    for ((account, seed), bump) in tip_accounts.iter().zip(TIP_ACCOUNT_SEEDS).zip(tip_bumps) {
+        TipPaymentAccount::validate(program_id, account, seed, bump)?;
+    }
+
+    Ok(())
+}
+
+#[inline(always)]
+fn is_program(account: &AccountView) -> bool {
     let owner = account.owner().to_bytes();
     let address = account.address().to_bytes();
 
@@ -77,20 +134,34 @@ unsafe fn is_program(account: &AccountView) -> bool {
         || owner == bpf_loader_upgradeable::id().to_bytes()
         || owner == loader_v4::id().to_bytes()
         || owner == native_loader::id().to_bytes()
-
         || address == native_loader::id().to_bytes()
         // can remove once feature enable_secp256r1_precompile gets activated
         || address == secp256r1_program::id().to_bytes()
+        // note: SIMD-0162 will remove support for this flag: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0162-remove-accounts-executable-flag-checks.md
+        || account.executable()
+}
 
-    // note: SIMD-0162 will remove support for this flag: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0162-remove-accounts-executable-flag-checks.md
-    // || account.executable
+#[inline(always)]
+fn is_sysvar(account: &AccountView) -> bool {
+    account.owner().to_bytes() == sysvar::id().to_bytes()
+}
+
+#[inline(always)]
+fn is_config(account: &AccountView) -> bool {
+    account.owner().to_bytes() == config::id().to_bytes()
+}
+
+/// Returns `true` if `account` must not be used as a tip receiver or block builder.
+#[inline(always)]
+fn is_invalid_recipient(account: &AccountView) -> bool {
+    is_program(account) || is_sysvar(account) || is_config(account)
 }
 
 /// Assumptions:
 /// - The transfer_amount are "dangling" lamports and need to be transferred somewhere to have a balanced instruction.
 /// - The receiver needs to remain rent exempt
 #[inline(always)]
-unsafe fn transfer_or_credit_tip_pda(
+fn transfer_or_credit_tip_pda(
     rent: &Rent,
     receiver: &mut AccountView,
     transfer_amount: u64,
@@ -131,7 +202,7 @@ unsafe fn transfer_or_credit_tip_pda(
 /// Assumptions:
 /// - block_builder_commission_percent is a valid number (<= 100)
 #[inline(always)]
-unsafe fn handle_payments(
+fn handle_payments(
     rent: &Rent,
     tip_accounts: &mut [&mut AccountView],
     tip_receiver: &mut AccountView,
@@ -155,10 +226,10 @@ unsafe fn handle_payments(
                 .ok_or(ProgramError::NotEnoughAccountKeys)?,
         )?;
         if amount_transferred_to_tip_receiver == 0 {
-            // msg!(
-            //     "WARN: did not transfer tip receiver lamports to {:?}",
-            //     tip_receiver.address()
-            // );
+            log!(
+                "WARN: did not transfer tip receiver lamports to {}",
+                tip_receiver.address().as_array()
+            );
         }
         amount_transferred_to_tip_receiver
     } else {
@@ -175,10 +246,10 @@ unsafe fn handle_payments(
                 .ok_or(ProgramError::NotEnoughAccountKeys)?,
         )?;
         if amount_transferred_to_block_builder == 0 {
-            // msg!(
-            //     "WARN: did not transfer block builder lamports to {:?}",
-            //     block_builder.address()
-            // );
+            log!(
+                "WARN: did not transfer block builder lamports to {}",
+                block_builder.address().as_array()
+            );
         }
         amount_transferred_to_block_builder
     } else {

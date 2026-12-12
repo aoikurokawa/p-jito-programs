@@ -244,6 +244,26 @@ impl From<Lockout> for LandedVote {
 }
 
 impl VoteState {
+    /// Reads the node pubkey from a vote account.
+    ///
+    /// Every serialized `VoteStateVersions` variant starts with a 4-byte enum tag followed by the
+    /// 32-byte node pubkey.
+    pub fn deserialize_node_pubkey(account: &AccountView) -> Result<Address, ProgramError> {
+        if !account.owned_by(&Address::new_from_array(
+            solana_program::vote::program::id().to_bytes(),
+        )) {
+            return Err(ProgramError::InvalidAccountOwner);
+        }
+
+        let data = account.try_borrow()?;
+        let node_pubkey: [u8; 32] = data
+            .get(4..36)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or(ProgramError::InvalidAccountData)?;
+
+        Ok(Address::new_from_array(node_pubkey))
+    }
+
     /// Deserialize VoteState
     ///
     /// # Safety

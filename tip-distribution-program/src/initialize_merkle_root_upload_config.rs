@@ -38,7 +38,7 @@ pub fn process_initialize_merkle_root_upload_config(
         return Err(TipDistributionError::Unauthorized.into());
     }
 
-    load_signer(authority_info, true)?;
+    load_signer(authority_info, false)?;
     load_signer(payer_info, true)?;
     load_system_program(system_program_info)?;
 
@@ -59,7 +59,7 @@ pub fn process_initialize_merkle_root_upload_config(
 
     // Create the seeds for the PDA (assuming MerkleRootUploadConfig uses similar seed structure)
     let merkle_root_upload_config_seeds = [
-        Seed::from(b"MERKLE_ROOT_UPLOAD_CONFIG".as_slice()), // Adjust this based on actual seed
+        Seed::from(MerkleRootUploadConfig::ROOT_UPLOAD_CONFIG_SEED),
         Seed::from(merkle_root_upload_config_bump_slice.as_slice()),
     ];
 

@@ -77,9 +77,10 @@ impl JitoTipPaymentInstruction {
 
             // ChangeBlockBuilder
             [134, 80, 38, 137, 165, 21, 114, 123] => {
-                let mut slice = [0; 8];
-                slice.copy_from_slice(remaining);
-                let block_builder_commission = u64::from_be_bytes(slice);
+                let [c0, c1, c2, c3, c4, c5, c6, c7, ..] = *remaining else {
+                    return Err(ProgramError::InvalidInstructionData);
+                };
+                let block_builder_commission = u64::from_le_bytes([c0, c1, c2, c3, c4, c5, c6, c7]);
 
                 Ok(Self::ChangeBlockBuilder {
                     block_builder_commission,

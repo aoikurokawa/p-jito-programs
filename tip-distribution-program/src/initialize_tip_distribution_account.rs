@@ -15,7 +15,7 @@ use pinocchio::{
     AccountView, Address,
 };
 use pinocchio_log::log;
-// use vote_state::VoteState;
+use vote_state::VoteState;
 
 /// Initialize a new [TipDistributionAccount] associated with the given validator vote key
 /// and current epoch.
@@ -49,12 +49,12 @@ pub fn process_initialize_tip_distribution_account(
         return Err(TipDistributionError::MaxValidatorCommissionFeeBpsExceeded.into());
     }
 
-    // unsafe {
-    //     let validator_vote_state = VoteState::deserialize(validator_vote_account_info)?;
-    //     if validator_vote_state.node_pubkey.ne(signer_info.address()) {
-    //         return Err(TipDistributionError::Unauthorized.into());
-    //     }
-    // }
+    // Only the validator's node identity may create its tip distribution account.
+    let validator_vote_account_node_pubkey =
+        VoteState::deserialize_node_pubkey(validator_vote_account_info)?;
+    if validator_vote_account_node_pubkey.ne(signer_info.address()) {
+        return Err(TipDistributionError::Unauthorized.into());
+    }
 
     let current_epoch = Clock::get()?.epoch;
     let rent = Rent::get()?;
