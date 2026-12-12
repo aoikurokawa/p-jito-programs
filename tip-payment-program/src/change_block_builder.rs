@@ -68,7 +68,7 @@ pub fn process_change_block_builder(
         tip_payment_account_6,
         tip_payment_account_7,
     ];
-    validate_tip_accounts(program_id, config, tip_accounts)?;
+    validate_tip_accounts(tip_accounts)?;
 
     let rent = Rent::get()?;
     handle_payments(

@@ -68,7 +68,7 @@ impl Config {
         find_program_address(Self::seeds(), program_id)
     }
 
-    /// Validates the config account (owner, discriminator, size and PDA) and returns a mutable
+    /// Validates the config account (owner, writability, discriminator and size) and returns a mutable
     /// reference to its data.
     ///
     /// # Safety
@@ -85,18 +85,13 @@ impl Config {
             return Err(ProgramError::InvalidAccountData);
         }
 
-        let address = *account.address();
         let data = account.borrow_unchecked_mut();
         if data.len() < Self::SIZE || data[..8] != Self::DISCRIMINATOR {
             return Err(ProgramError::InvalidAccountData);
         }
 
-        let config = &mut *(data[8..].as_mut_ptr() as *mut Self);
-        let bump = config.bumps.config;
-        if Pubkey::derive_address(&[Self::SEED], Some(bump), program_id) != address {
-            return Err(ProgramError::InvalidSeeds);
-        }
-
-        Ok(config)
+        // The PDA isn't re-derived (that costs a SHA-256): only `initialize` creates an account
+        // with this discriminator, and only at the config PDA.
+        Ok(&mut *(data[8..].as_mut_ptr() as *mut Self))
     }
 }

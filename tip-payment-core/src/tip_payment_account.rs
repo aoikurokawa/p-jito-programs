@@ -60,61 +60,31 @@ impl TipPaymentAccount {
         Ok(bump)
     }
 
-    /// Validates that `account` is the tip payment account derived from `seed` and `bump`, is
-    /// owned by this program, is writable and has a valid discriminator.
-    pub fn validate(
-        program_id: &Address,
-        account: &AccountView,
-        seed: &[u8],
-        bump: u8,
-    ) -> Result<(), ProgramError> {
-        if !account.owned_by(program_id) {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
-        if !account.is_writable() {
-            return Err(ProgramError::InvalidAccountData);
-        }
-        if Address::derive_address(&[seed], Some(bump), program_id).ne(account.address()) {
-            return Err(ProgramError::InvalidSeeds);
-        }
-        let data = account.try_borrow()?;
-        if data.len() < Self::SIZE || data[..8] != Self::DISCRIMINATOR {
-            return Err(ProgramError::InvalidAccountData);
-        }
-
-        Ok(())
-    }
-
     /// Drains the tip accounts, leaves enough lamports for rent exemption.
+    ///
+    /// The accounts must be the tip payment PDAs. Tip payment accounts are never resized, so they all have [`Self::SIZE`] bytes of data and the same rent-exempt
+    /// minimum.
     #[inline(always)]
     pub fn drain_accounts(
         rent: &Rent,
         accounts: &mut [&mut AccountView],
     ) -> Result<u64, ProgramError> {
+        let rent_exempt_minimum = rent.try_minimum_balance(Self::SIZE)?;
+
         let mut total_tips: u64 = 0;
-        for a in accounts {
+        for account in accounts {
+            // Tips after rent exemption.
+            let tips = account
+                .lamports()
+                .checked_sub(rent_exempt_minimum)
+                .ok_or(TipPaymentError::ArithmeticError)?;
+            account.set_lamports(rent_exempt_minimum);
+
             total_tips = total_tips
-                .checked_add(Self::drain_account(rent, a)?)
+                .checked_add(tips)
                 .ok_or(TipPaymentError::ArithmeticError)?;
         }
 
         Ok(total_tips)
-    }
-
-    #[inline(always)]
-    fn drain_account(rent: &Rent, account: &mut AccountView) -> Result<u64, ProgramError> {
-        // Tips after rent exemption.
-        let tips = account
-            .lamports()
-            .checked_sub(rent.try_minimum_balance(account.data_len())?)
-            .ok_or(TipPaymentError::ArithmeticError)?;
-
-        let new_lamports = account
-            .lamports()
-            .checked_sub(tips)
-            .ok_or(TipPaymentError::ArithmeticError)?;
-        account.set_lamports(new_lamports);
-
-        Ok(tips)
     }
 }

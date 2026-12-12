@@ -1,7 +1,7 @@
 use change_block_builder::process_change_block_builder;
 use change_tip_receiver::process_change_tip_receiver;
 use initialize::process_initialize;
-use jito_tip_payment_core::{config::Config, fees::Fees, tip_payment_account::TipPaymentAccount};
+use jito_tip_payment_core::{fees::Fees, tip_payment_account::TipPaymentAccount};
 use jito_tip_payment_sdk::{error::TipPaymentError, instruction::JitoTipPaymentInstruction};
 use pinocchio::{
     entrypoint, error::ProgramError, sysvars::rent::Rent, AccountView, Address, ProgramResult,
@@ -20,7 +20,13 @@ entrypoint!(process_instruction);
 // nostd_panic_handler!();
 
 // pinocchio::address::declare_id!("T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt");
+// const TIP_ACCOUNT_BUMPS: [u8; 8] = [255, 254, 255, 255, 252, 255, 252, 255];
 pinocchio::address::declare_id!("HSN53QR9W7KZq9C9NycrHEi6ffFbTC69SMGUvHBSfLgD");
+
+/// Bumps of the tip payment PDAs of [`ID`], used to derive [`TIP_ACCOUNTS`] at compile time.
+///
+/// Must be updated together with the program ID: the `tip_accounts_are_pdas` test checks them.
+const TIP_ACCOUNT_BUMPS: [u8; 8] = [252, 255, 255, 255, 255, 255, 255, 249];
 
 /// We've decided to hardcode the seeds, effectively meaning the following PDAs owned by this program are singleton.
 ///
@@ -49,21 +55,19 @@ pub fn process_instruction(
 
     let instruction = JitoTipPaymentInstruction::try_from_slice(instruction_data)?;
 
+    // The hot instructions (called by validators every leader slot) don't log the instruction
+    // name: each log costs ~100 CU.
     match instruction {
         JitoTipPaymentInstruction::Initialize => {
             log!("Instruction: InitializeConfig");
             process_initialize(program_id, accounts)
         }
         JitoTipPaymentInstruction::ChangeTipReceiver => {
-            log!("Instruction: ChangeTipReceiver");
             process_change_tip_receiver(program_id, accounts)
         }
         JitoTipPaymentInstruction::ChangeBlockBuilder {
             block_builder_commission,
-        } => {
-            log!("Instruction: ChangeBlockBuilder");
-            process_change_block_builder(program_id, accounts, block_builder_commission)
-        }
+        } => process_change_block_builder(program_id, accounts, block_builder_commission),
     }
 }
 
@@ -98,57 +102,89 @@ pub const TIP_ACCOUNT_SEEDS: [&[u8]; 8] = [
     TIP_ACCOUNT_SEED_7,
 ];
 
-/// Validates the 8 tip payment accounts against the bumps stored in the config.
-#[inline(always)]
-fn validate_tip_accounts(
-    program_id: &Address,
-    config: &Config,
-    tip_accounts: &[&mut AccountView; 8],
-) -> Result<(), ProgramError> {
-    let bumps = config.bumps;
-    let tip_bumps = [
-        bumps.tip_payment_account_0,
-        bumps.tip_payment_account_1,
-        bumps.tip_payment_account_2,
-        bumps.tip_payment_account_3,
-        bumps.tip_payment_account_4,
-        bumps.tip_payment_account_5,
-        bumps.tip_payment_account_6,
-        bumps.tip_payment_account_7,
-    ];
+/// The 8 tip payment PDAs, derived at compile time from [`TIP_ACCOUNT_SEEDS`] and
+/// [`TIP_ACCOUNT_BUMPS`].
+pub const TIP_ACCOUNTS: [Address; 8] = {
+    let mut tip_accounts = [ID; 8];
+    let mut i = 0;
+    while i < 8 {
+        tip_accounts[i] =
+            Address::derive_address_const(&[TIP_ACCOUNT_SEEDS[i]], Some(TIP_ACCOUNT_BUMPS[i]), &ID);
+        i += 1;
+    }
+    tip_accounts
+};
 
-    for ((account, seed), bump) in tip_accounts.iter().zip(TIP_ACCOUNT_SEEDS).zip(tip_bumps) {
-        TipPaymentAccount::validate(program_id, account, seed, bump)?;
+/// Validates that the 8 tip payment accounts are the 8 tip payment PDAs, in order.
+///
+/// Comparing against the compile-time [`TIP_ACCOUNTS`] avoids re-deriving the PDAs (a SHA-256
+/// each). Owner, writability and discriminator aren't checked:
+/// - The PDAs are created by `initialize` in the same instruction as the config, which the
+///   caller has already loaded, and the program never closes or reassigns them, so they are
+///   owned by this program with the tip payment account discriminator.
+/// - The runtime rejects the instruction if lamports of a read-only account change.
+#[inline(always)]
+fn validate_tip_accounts(tip_accounts: &[&mut AccountView; 8]) -> Result<(), ProgramError> {
+    for (account, tip_account) in tip_accounts.iter().zip(TIP_ACCOUNTS.iter()) {
+        if !eq(account.address(), tip_account) {
+            return Err(ProgramError::InvalidSeeds);
+        }
     }
 
     Ok(())
 }
 
+/// Returns a reference to the account's owner without copying it (`AccountView::owner` returns
+/// a copy).
+#[inline(always)]
+fn owner(account: &AccountView) -> &Address {
+    // SAFETY: `account_ptr` points to the runtime account, which outlives `account`.
+    unsafe { &(*account.account_ptr()).owner }
+}
+
+/// Address comparison as 4 `u64` comparisons. `==` on `Address` compiles to a `sol_memcmp_`
+/// syscall, which costs ~10 CU per call.
+#[inline(always)]
+fn eq(a: &Address, b: &Address) -> bool {
+    pinocchio::address::address_eq(a, b)
+}
+
+const BPF_LOADER: Address = Address::new_from_array(bpf_loader::id().to_bytes());
+const BPF_LOADER_DEPRECATED: Address =
+    Address::new_from_array(bpf_loader_deprecated::id().to_bytes());
+const BPF_LOADER_UPGRADEABLE: Address =
+    Address::new_from_array(bpf_loader_upgradeable::id().to_bytes());
+const LOADER_V4: Address = Address::new_from_array(loader_v4::id().to_bytes());
+const NATIVE_LOADER: Address = Address::new_from_array(native_loader::id().to_bytes());
+const SECP256R1_PROGRAM: Address = Address::new_from_array(secp256r1_program::id().to_bytes());
+const SYSVAR: Address = Address::new_from_array(sysvar::id().to_bytes());
+const CONFIG: Address = Address::new_from_array(config::id().to_bytes());
+
 #[inline(always)]
 fn is_program(account: &AccountView) -> bool {
-    let owner = account.owner().to_bytes();
-    let address = account.address().to_bytes();
+    let owner = owner(account);
+    let address = account.address();
 
-    owner == bpf_loader::id().to_bytes()
-        || owner == bpf_loader_deprecated::id().to_bytes()
-        || owner == bpf_loader_upgradeable::id().to_bytes()
-        || owner == loader_v4::id().to_bytes()
-        || owner == native_loader::id().to_bytes()
-        || address == native_loader::id().to_bytes()
+    // note: SIMD-0162 will remove support for this flag: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0162-remove-accounts-executable-flag-checks.md
+    account.executable()
+        || eq(owner, &BPF_LOADER)
+        || eq(owner, &BPF_LOADER_DEPRECATED)
+        || eq(owner, &BPF_LOADER_UPGRADEABLE)
+        || eq(owner, &LOADER_V4)
+        || eq(owner, &NATIVE_LOADER)
+        || eq(address, &NATIVE_LOADER)
         // can remove once feature enable_secp256r1_precompile gets activated
-        || address == secp256r1_program::id().to_bytes()
-        // note: SIMD-0162 will remove support for this flag: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0162-remove-accounts-executable-flag-checks.md
-        || account.executable()
+        || eq(address, &SECP256R1_PROGRAM)
 }
 
 #[inline(always)]
 fn is_sysvar(account: &AccountView) -> bool {
-    account.owner().to_bytes() == sysvar::id().to_bytes()
+    eq(owner(account), &SYSVAR)
 }
 
 #[inline(always)]
 fn is_config(account: &AccountView) -> bool {
-    account.owner().to_bytes() == config::id().to_bytes()
+    eq(owner(account), &CONFIG)
 }
 
 /// Returns `true` if `account` must not be used as a tip receiver or block builder.
@@ -175,7 +211,7 @@ fn transfer_or_credit_tip_pda(
     // Ensure the transfer amount is greater than 0, the account is rent-exempt after the transfer, and
     // the transfer is not to a program
     let can_transfer = transfer_amount > 0
-        && rent.is_exempt(balance_post_transfer, receiver.data_len())
+        && balance_post_transfer >= rent.try_minimum_balance(receiver.data_len())?
         // programs can't receive lamports until remove_accounts_executable_flag_checks is activated
         && !is_program(receiver);
 
@@ -276,4 +312,24 @@ fn handle_payments(
         // });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use solana_pubkey::Pubkey;
+
+    use super::*;
+
+    #[test]
+    fn tip_accounts_are_pdas() {
+        let program_id = Pubkey::new_from_array(ID.to_bytes());
+        for (seed, tip_account) in TIP_ACCOUNT_SEEDS.iter().zip(TIP_ACCOUNTS.iter()) {
+            let (pda, _) = Pubkey::find_program_address(&[seed], &program_id);
+            assert_eq!(
+                pda.to_bytes(),
+                tip_account.to_bytes(),
+                "TIP_ACCOUNT_BUMPS doesn't match the program ID"
+            );
+        }
+    }
 }

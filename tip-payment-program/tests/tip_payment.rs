@@ -284,6 +284,49 @@ async fn change_tip_receiver_rejects_wrong_old_receiver() {
 }
 
 #[tokio::test]
+async fn change_ixs_reject_wrong_tip_accounts() {
+    let mut env = setup().await;
+    env.tip(LAMPORTS_PER_SOL).await;
+    let tip_receiver = env.initializer.pubkey();
+    let new_tip_receiver = Pubkey::new_unique();
+    let block_builder = env.initializer.pubkey();
+    let new_block_builder = jito_tip_payment_program::ALLOWED_BLOCK_BUILDERS[0];
+    let new_block_builder = Pubkey::new_from_array(new_block_builder.0.to_bytes());
+
+    // Tip accounts are accounts 4..12 of both instructions.
+    let t = env.tip_accounts;
+    let tamperings: [fn(&mut Instruction, &[Pubkey; 8]); 3] = [
+        // Duplicate tip account, so the last tip account wouldn't be drained.
+        |ix, t| ix.accounts[11].pubkey = t[0],
+        // Tip accounts out of order.
+        |ix, _| ix.accounts.swap(4, 5),
+        // Not a tip account.
+        |ix, _| ix.accounts[4].pubkey = Pubkey::new_unique(),
+    ];
+    for tamper in tamperings {
+        let mut ix = env.change_tip_receiver_ix(&tip_receiver, &new_tip_receiver, &block_builder);
+        tamper(&mut ix, &t);
+        assert_eq!(
+            env.process(ix, &[]).await.unwrap_err(),
+            TransactionError::InstructionError(0, InstructionError::InvalidSeeds)
+        );
+
+        let mut ix =
+            env.change_block_builder_ix(&tip_receiver, &block_builder, &new_block_builder, 3);
+        tamper(&mut ix, &t);
+        assert_eq!(
+            env.process(ix, &[]).await.unwrap_err(),
+            TransactionError::InstructionError(0, InstructionError::InvalidSeeds)
+        );
+    }
+
+    // Nothing was drained.
+    for tip_account in t {
+        assert!(env.lamports(&tip_account).await >= LAMPORTS_PER_SOL);
+    }
+}
+
+#[tokio::test]
 async fn change_tip_receiver_rejects_program_and_sysvar() {
     let mut env = setup().await;
     let tip_receiver = env.initializer.pubkey();
