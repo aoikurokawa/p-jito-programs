@@ -24,7 +24,7 @@ jobs:
         uses: baptiste0928/cargo-install@v3
         with:
           crate: cargo-audit
-          version: "0.21.1"
+          version: "0.23.0"
       - run: cargo audit --ignore RUSTSEC-2022-0093 --ignore RUSTSEC-2024-0344 --ignore RUSTSEC-2024-0421 --ignore RUSTSEC-2025-0022
 
   lint:
@@ -39,7 +39,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           components: rustfmt, clippy
-          toolchain: 1.84.1
+          toolchain: 1.89.0
       - name: Install cargo-sort from crates.io
         uses: baptiste0928/cargo-install@v3
         with:
@@ -62,11 +62,11 @@ jobs:
           filenames: program.env
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - name: install solana toolsuite
-        run: sh -c "$(curl -sSfL https://release.anza.xyz/v2.2.14/install)"
+        run: sh -c "$(curl -sSfL https://release.anza.xyz/v3.1.14/install)"
       - name: add to path
         run: echo "/home/runner/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
       - name: Building programs
-        run: cargo-build-sbf
+        run: make build-sbf
         env:
           JITO_TIP_PAYMENT_PROGRAM_ID: T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqf
 
@@ -79,14 +79,14 @@ jobs:
           submodules: recursive
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
-      - run: docker pull --platform linux/amd64 solanafoundation/solana-verifiable-build:2.2.14
+      - run: docker pull --platform linux/amd64 solanafoundation/solana-verifiable-build:3.1.14
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - name: Install solana-verify from crates.io
         uses: baptiste0928/cargo-install@v3
         with:
           crate: solana-verify
 
-      - run: solana-verify build --library-name jito_tip_payment_program --base-image solanafoundation/solana-verifiable-build:2.2.14
+      - run: solana-verify build --library-name jito_tip_payment_program --base-image solanafoundation/solana-verifiable-build:3.1.14
 
       - name: Upload jito_tip_payment_program.so
         uses: actions/upload-artifact@v4
@@ -94,7 +94,7 @@ jobs:
           name: jito_tip_payment_program.so
           path: target/deploy/jito_tip_payment_program.so
 
-      - run: solana-verify build --library-name jito_tip_distribution_program --base-image solanafoundation/solana-verifiable-build:2.2.14
+      - run: solana-verify build --library-name jito_tip_distribution_program --base-image solanafoundation/solana-verifiable-build:3.1.14
 
       - name: Upload jito_tip_distribution_program.so
         uses: actions/upload-artifact@v4

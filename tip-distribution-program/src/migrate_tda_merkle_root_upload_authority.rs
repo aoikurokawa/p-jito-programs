@@ -3,11 +3,11 @@ use jito_tip_distribution_core::{
     tip_distribution_account::TipDistributionAccount,
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
-use pinocchio::{account_info::AccountInfo, program_error::ProgramError, pubkey::Pubkey};
+use pinocchio::{error::ProgramError, AccountView, Address};
 
 pub fn process_migrate_tda_merkle_root_upload_authority(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    program_id: &Address,
+    accounts: &mut [AccountView],
 ) -> Result<(), ProgramError> {
     let [tip_distribution_account_info, merkle_root_upload_config_info] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
@@ -15,14 +15,14 @@ pub fn process_migrate_tda_merkle_root_upload_authority(
 
     let tip_distribution_account = unsafe {
         load_mut_unchecked::<TipDistributionAccount>(
-            &mut tip_distribution_account_info.borrow_mut_data_unchecked()[8..],
+            &mut tip_distribution_account_info.borrow_unchecked_mut()[8..],
         )?
     };
 
     let merkle_root_upload_config = unsafe {
         MerkleRootUploadConfig::load(program_id, merkle_root_upload_config_info, false)?;
         load_unchecked::<MerkleRootUploadConfig>(
-            &merkle_root_upload_config_info.borrow_data_unchecked()[8..],
+            &merkle_root_upload_config_info.borrow_unchecked()[8..],
         )?
     };
 

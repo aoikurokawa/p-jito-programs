@@ -1,9 +1,6 @@
-use pinocchio::{
-    account_info::AccountInfo,
-    msg,
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
-};
+use jito_tip_core::find_program_address;
+use pinocchio::{error::ProgramError, AccountView, Address};
+use pinocchio_log::log;
 
 use crate::Transmutable;
 
@@ -11,11 +8,11 @@ use crate::Transmutable;
 #[repr(C)]
 pub struct MerkleRootUploadConfig {
     /// The authority that overrides the TipDistributionAccount merkle_root_upload_authority
-    pub override_authority: Pubkey,
+    pub override_authority: Address,
 
     /// The original merkle root upload authority that can be changed to the new overrided
     /// authority. E.g. Jito Labs authority GZctHpWXmsZC1YHACTGGcHhYxjdRqQvTpYkb9LMvxDib
-    pub original_upload_authority: Pubkey,
+    pub original_upload_authority: Address,
 
     /// The bump used to generate this account
     pub bump: u8,
@@ -35,11 +32,11 @@ impl MerkleRootUploadConfig {
     /// # Arguments
     /// * `program_id` - The program ID
     /// # Returns
-    /// * `Pubkey` - The program address
+    /// * `Address` - The program address
     /// * `u8` - The bump seed
     /// * `Vec<Vec<u8>>` - The seeds used to generate the PDA
     #[inline(always)]
-    pub fn find_program_address(program_id: &Pubkey) -> (Pubkey, u8) {
+    pub fn find_program_address(program_id: &Address) -> (Address, u8) {
         // let seeds = Self::seeds();
         // let seeds_iter: Vec<_> = seeds.iter().map(|s| s.as_slice()).collect();
         let seeds = [Self::ROOT_UPLOAD_CONFIG_SEED];
@@ -59,30 +56,33 @@ impl MerkleRootUploadConfig {
     ///
     /// # Safety
     pub unsafe fn load(
-        program_id: &Pubkey,
-        account: &AccountInfo,
+        program_id: &Address,
+        account: &AccountView,
         expect_writable: bool,
     ) -> Result<(), ProgramError> {
-        if account.owner().ne(program_id) {
-            msg!("MerkleRootUploadConfig account has an invalid owner");
+        if !account.owned_by(program_id) {
+            log!("MerkleRootUploadConfig account has an invalid owner");
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if account.data_is_empty() {
-            msg!("MerkleRootUploadConfig account data is empty");
+        if account.is_data_empty() {
+            log!("MerkleRootUploadConfig account data is empty");
             return Err(ProgramError::InvalidAccountData);
         }
         if expect_writable && !account.is_writable() {
-            msg!("MerkleRootUploadConfig account is not writable");
+            log!("MerkleRootUploadConfig account is not writable");
             return Err(ProgramError::InvalidAccountData);
         }
 
-        let data = account.borrow_data_unchecked();
+        let data = account.borrow_unchecked();
         if data[0..8].ne(Self::DISCRIMINATOR) {
-            msg!("MerkleRootUploadConfig account discriminator is invalid");
+            log!("MerkleRootUploadConfig account discriminator is invalid");
             return Err(ProgramError::InvalidAccountData);
         }
-        if account.key().ne(&Self::find_program_address(program_id).0) {
-            msg!("MerkleRootUploadConfig account is not at the correct PDA");
+        if account
+            .address()
+            .ne(&Self::find_program_address(program_id).0)
+        {
+            log!("MerkleRootUploadConfig account is not at the correct PDA");
             return Err(ProgramError::InvalidAccountData);
         }
         Ok(())

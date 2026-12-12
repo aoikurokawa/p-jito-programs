@@ -13,7 +13,7 @@ mod tests {
 
     #[tokio::test]
     async fn initialize_config_success() {
-        let program_id = Pubkey::new_from_array(jito_tip_distribution_program::id());
+        let program_id = Pubkey::new_from_array(jito_tip_distribution_program::id().to_bytes());
 
         let context = ProgramTest::new("jito_tip_distribution_program", program_id, None)
             .start_with_context()

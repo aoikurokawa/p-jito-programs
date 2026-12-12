@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use jito_tip_core::transmutable::Transmutable;
-use pinocchio::{account_info::AccountInfo, program_error::ProgramError, pubkey::Pubkey};
+use pinocchio::{error::ProgramError, AccountView, Address};
 
 type Epoch = u64;
 type Slot = u64;
@@ -20,11 +20,11 @@ pub struct Lockout {
 
 #[derive(Clone, Default)]
 struct AuthorizedVoters {
-    authorized_voters: BTreeMap<Epoch, Pubkey>,
+    authorized_voters: BTreeMap<Epoch, Address>,
 }
 
 impl AuthorizedVoters {
-    pub fn new(epoch: Epoch, pubkey: Pubkey) -> Self {
+    pub fn new(epoch: Epoch, pubkey: Address) -> Self {
         let mut authorized_voters = BTreeMap::new();
         authorized_voters.insert(epoch, pubkey);
         Self { authorized_voters }
@@ -114,10 +114,10 @@ impl VoteStateVersions {
 #[derive(Clone)]
 pub struct VoteState1_14_11 {
     /// the node that votes in this account
-    pub node_pubkey: Pubkey,
+    pub node_pubkey: Address,
 
     /// the signer for withdrawals
-    pub authorized_withdrawer: Pubkey,
+    pub authorized_withdrawer: Address,
     /// percentage (0-100) that represents what part of a rewards
     ///  payout should be given to this VoteAccount
     pub commission: u8,
@@ -134,7 +134,7 @@ pub struct VoteState1_14_11 {
     /// history of prior authorized voters and the epochs for which
     /// they were set, the bottom end of the range is inclusive,
     /// the top of the range is exclusive
-    prior_voters: CircBuf<(Pubkey, Epoch, Epoch)>,
+    prior_voters: CircBuf<(Address, Epoch, Epoch)>,
 
     /// history of how many credits earned by the end of each epoch
     ///  each tuple is (Epoch, credits, prev_credits)
@@ -147,19 +147,19 @@ pub struct VoteState1_14_11 {
 #[derive(Clone)]
 pub struct VoteState0_23_5 {
     /// the node that votes in this account
-    pub node_pubkey: Pubkey,
+    pub node_pubkey: Address,
 
     /// the signer for vote transactions
-    pub authorized_voter: Pubkey,
+    pub authorized_voter: Address,
     /// when the authorized voter was set/initialized
     pub authorized_voter_epoch: Epoch,
 
     /// history of prior authorized voters and the epoch ranges for which
     ///  they were set
-    pub prior_voters: CircBuf<(Pubkey, Epoch, Epoch, Slot)>,
+    pub prior_voters: CircBuf<(Address, Epoch, Epoch, Slot)>,
 
     /// the signer for withdrawals
-    pub authorized_withdrawer: Pubkey,
+    pub authorized_withdrawer: Address,
     /// percentage (0-100) that represents what part of a rewards
     /// payout should be given to this VoteAccount
     pub commission: u8,
@@ -179,10 +179,10 @@ pub struct VoteState0_23_5 {
 #[derive(Clone)]
 pub struct VoteState {
     /// the node that votes in this account
-    pub node_pubkey: Pubkey,
+    pub node_pubkey: Address,
 
     /// the signer for withdrawals
-    pub authorized_withdrawer: Pubkey,
+    pub authorized_withdrawer: Address,
     /// percentage (0-100) that represents what part of a rewards
     ///  payout should be given to this VoteAccount
     pub commission: u8,
@@ -199,7 +199,7 @@ pub struct VoteState {
     /// history of prior authorized voters and the epochs for which
     /// they were set, the bottom end of the range is inclusive,
     /// the top of the range is exclusive
-    prior_voters: CircBuf<(Pubkey, Epoch, Epoch)>,
+    prior_voters: CircBuf<(Address, Epoch, Epoch)>,
 
     /// history of how many credits earned by the end of each epoch
     ///  each tuple is (Epoch, credits, prev_credits)
@@ -251,12 +251,14 @@ impl VoteState {
     /// It is up to the type implementing this trait to guarantee that the cast is
     /// safe, i.e., the fields of the type are well aligned and there are no padding
     /// bytes.
-    pub unsafe fn deserialize(account_info: &AccountInfo) -> Result<Box<Self>, ProgramError> {
-        if account_info.owner() != &(solana_program::vote::program::id().to_bytes() as Pubkey) {
+    pub unsafe fn deserialize(account_info: &AccountView) -> Result<Box<Self>, ProgramError> {
+        if !account_info.owned_by(&Address::new_from_array(
+            solana_program::vote::program::id().to_bytes(),
+        )) {
             return Err(ProgramError::InvalidAccountOwner);
         }
 
-        let data = account_info.borrow_data_unchecked();
+        let data = account_info.borrow_unchecked();
 
         let vote_state_versions = load_unchecked::<VoteStateVersions>(data)?;
         let vote_state_versions = vote_state_versions.clone();

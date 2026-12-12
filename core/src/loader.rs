@@ -1,4 +1,5 @@
-use pinocchio::{account_info::AccountInfo, msg, program_error::ProgramError};
+use pinocchio::{error::ProgramError, AccountView};
+use pinocchio_log::log;
 
 /// Loads the account as a signer, returning an error if it is not or if it is not writable while
 /// expected to be.
@@ -9,14 +10,14 @@ use pinocchio::{account_info::AccountInfo, msg, program_error::ProgramError};
 ///
 /// # Returns
 /// * `Result<(), ProgramError>` - The result of the operation
-pub fn load_signer(info: &AccountInfo, expect_writable: bool) -> Result<(), ProgramError> {
+pub fn load_signer(info: &AccountView, expect_writable: bool) -> Result<(), ProgramError> {
     if !info.is_signer() {
-        msg!("Account is not a signer");
+        log!("Account is not a signer");
         return Err(ProgramError::MissingRequiredSignature);
     }
 
     if expect_writable && !info.is_writable() {
-        msg!("Signer is not writable");
+        log!("Signer is not writable");
         return Err(ProgramError::InvalidAccountData);
     }
 
@@ -30,9 +31,9 @@ pub fn load_signer(info: &AccountInfo, expect_writable: bool) -> Result<(), Prog
 ///
 /// # Returns
 /// * `Result<(), ProgramError>` - The result of the operation
-pub fn load_system_program(info: &AccountInfo) -> Result<(), ProgramError> {
-    if info.key().ne(&pinocchio_system::id()) {
-        msg!("Account is not the system program");
+pub fn load_system_program(info: &AccountView) -> Result<(), ProgramError> {
+    if info.address().ne(&pinocchio_system::ID) {
+        log!("Account is not the system program");
         return Err(ProgramError::IncorrectProgramId);
     }
 
@@ -51,21 +52,21 @@ pub fn load_system_program(info: &AccountInfo) -> Result<(), ProgramError> {
 ///
 /// # Safety
 pub unsafe fn load_system_account(
-    info: &AccountInfo,
+    info: &AccountView,
     is_writable: bool,
 ) -> Result<(), ProgramError> {
-    if info.owner().ne(&pinocchio_system::id()) {
-        msg!("Account is not owned by the system program");
+    if !info.owned_by(&pinocchio_system::ID) {
+        log!("Account is not owned by the system program");
         return Err(ProgramError::InvalidAccountOwner);
     }
 
-    if !info.data_is_empty() {
-        msg!("Account data is not empty");
+    if !info.is_data_empty() {
+        log!("Account data is not empty");
         return Err(ProgramError::AccountAlreadyInitialized);
     }
 
     if is_writable && !info.is_writable() {
-        msg!("Account is not writable");
+        log!("Account is not writable");
         return Err(ProgramError::InvalidAccountData);
     }
 

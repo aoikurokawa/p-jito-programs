@@ -1,6 +1,6 @@
 use jito_tip_core::transmutable::Transmutable;
 use jito_tip_distribution_sdk::error::TipDistributionError;
-use pinocchio::program_error::ProgramError;
+use pinocchio::error::ProgramError;
 
 pub mod claim_status;
 pub mod config;

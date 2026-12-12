@@ -1,12 +1,12 @@
 use borsh::{BorshDeserialize, BorshSerialize};
+use jito_tip_core::find_program_address;
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
-    account_info::AccountInfo,
-    msg,
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
+    error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
+    AccountView, Address,
 };
+use pinocchio_log::log;
 use pinocchio_system::instructions::Transfer;
 
 use crate::{merkle_root::MerkleRoot, Transmutable};
@@ -16,10 +16,10 @@ use crate::{merkle_root::MerkleRoot, Transmutable};
 pub struct TipDistributionAccount {
     /// The validator's vote account, also the recipient of remaining lamports after
     /// upon closing this account.
-    pub validator_vote_account: Pubkey,
+    pub validator_vote_account: Address,
 
     /// The only account authorized to upload a merkle-root for this account.
-    pub merkle_root_upload_authority: Pubkey,
+    pub merkle_root_upload_authority: Address,
 
     /// The merkle root used to verify user claims from this account.
     pub merkle_root: Option<MerkleRoot>,
@@ -49,10 +49,10 @@ impl TipDistributionAccount {
 
     #[inline(always)]
     pub fn new(
-        validator_vote_account: Pubkey,
+        validator_vote_account: Address,
         current_epoch: u64,
         validator_commission_bps: u16,
-        merkle_root_upload_authority: Pubkey,
+        merkle_root_upload_authority: Address,
         bump: u8,
         num_epochs_valid: u64,
     ) -> Result<Self, TipDistributionError> {
@@ -73,7 +73,7 @@ impl TipDistributionAccount {
 
     #[inline(always)]
     pub fn validate(&self) -> Result<(), TipDistributionError> {
-        let default_pubkey = Pubkey::default();
+        let default_pubkey = Address::default();
         if self.validator_vote_account == default_pubkey
             || self.merkle_root_upload_authority == default_pubkey
         {
@@ -84,9 +84,9 @@ impl TipDistributionAccount {
     }
 
     #[inline(always)]
-    pub fn claim_expired(from: &AccountInfo, to: &AccountInfo) -> Result<u64, ProgramError> {
+    pub fn claim_expired(from: &AccountView, to: &AccountView) -> Result<u64, ProgramError> {
         let rent = Rent::get()?;
-        let min_rent_lamports = rent.minimum_balance(from.data_len());
+        let min_rent_lamports = rent.try_minimum_balance(from.data_len())?;
 
         let amount = from
             .lamports()
@@ -98,14 +98,14 @@ impl TipDistributionAccount {
     }
 
     #[inline(always)]
-    pub fn claim(from: &AccountInfo, to: &AccountInfo, amount: u64) -> Result<(), ProgramError> {
+    pub fn claim(from: &AccountView, to: &AccountView, amount: u64) -> Result<(), ProgramError> {
         Self::transfer_lamports(from, to, amount)
     }
 
     #[inline(always)]
     fn transfer_lamports(
-        from: &AccountInfo,
-        to: &AccountInfo,
+        from: &AccountView,
+        to: &AccountView,
         amount: u64,
     ) -> Result<(), ProgramError> {
         Transfer {
@@ -131,10 +131,10 @@ impl TipDistributionAccount {
     /// Find the program address for the PDA
     #[inline(always)]
     pub fn find_program_address(
-        program_id: &Pubkey,
-        validator_vote_account: &Pubkey,
+        program_id: &Address,
+        validator_vote_account: &Address,
         epoch: u64,
-    ) -> (Pubkey, u8) {
+    ) -> (Address, u8) {
         let epoch_bytes = epoch.to_le_bytes();
         let seeds = [
             b"TIP_DISTRIBUTION_ACCOUNT".as_slice(),
@@ -150,33 +150,33 @@ impl TipDistributionAccount {
     /// # Safety
     #[inline(always)]
     pub unsafe fn load(
-        program_id: &Pubkey,
-        tip_distribution_account: &AccountInfo,
-        validator_vote_account: &Pubkey,
+        program_id: &Address,
+        tip_distribution_account: &AccountView,
+        validator_vote_account: &Address,
         epoch: u64,
         expect_writable: bool,
     ) -> Result<(), ProgramError> {
-        if tip_distribution_account.owner().ne(program_id) {
-            msg!("TipDistributionAccount has an invalid owner");
+        if !tip_distribution_account.owned_by(program_id) {
+            log!("TipDistributionAccount has an invalid owner");
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if tip_distribution_account.data_is_empty() {
-            msg!("TipDistributionAccount data is empty");
+        if tip_distribution_account.is_data_empty() {
+            log!("TipDistributionAccount data is empty");
             return Err(ProgramError::InvalidAccountData);
         }
         if expect_writable && !tip_distribution_account.is_writable() {
-            msg!("TipDistributionAccount is not writable");
+            log!("TipDistributionAccount is not writable");
             return Err(ProgramError::InvalidAccountData);
         }
-        let data = tip_distribution_account.borrow_data_unchecked();
+        let data = tip_distribution_account.borrow_unchecked();
         if data[0..8].ne(Self::DISCRIMINATOR) {
-            msg!("TipDistributionAccount discriminator is invalid");
+            log!("TipDistributionAccount discriminator is invalid");
             return Err(ProgramError::InvalidAccountData);
         }
         let expected_pubkey =
             Self::find_program_address(program_id, validator_vote_account, epoch).0;
-        if tip_distribution_account.key().ne(&expected_pubkey) {
-            msg!("TipDistributionAccount is not at the correct PDA");
+        if tip_distribution_account.address().ne(&expected_pubkey) {
+            log!("TipDistributionAccount is not at the correct PDA");
             return Err(ProgramError::InvalidAccountData);
         }
         Ok(())

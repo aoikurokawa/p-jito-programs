@@ -9,19 +9,18 @@ use jito_tip_distribution_core::{
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    program_error::ProgramError,
-    pubkey::Pubkey,
+    cpi::{Seed, Signer},
+    error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
+    AccountView, Address,
 };
 use pinocchio_log::log;
 
 pub fn process_initialize_merkle_root_upload_config(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    authority: Pubkey,
-    original_authority: Pubkey,
+    program_id: &Address,
+    accounts: &mut [AccountView],
+    authority: Address,
+    original_authority: Address,
 ) -> Result<(), ProgramError> {
     let [config_info, merkle_root_upload_config_info, authority_info, payer_info, system_program_info] =
         accounts
@@ -31,11 +30,11 @@ pub fn process_initialize_merkle_root_upload_config(
 
     let config = unsafe {
         Config::load(program_id, config_info, false)?;
-        load_unchecked::<Config>(&config_info.borrow_data_unchecked()[8..])?
+        load_unchecked::<Config>(&config_info.borrow_unchecked()[8..])?
     };
 
     // Call the authorize function
-    if config.authority.ne(authority_info.key()) {
+    if config.authority.ne(authority_info.address()) {
         return Err(TipDistributionError::Unauthorized.into());
     }
 
@@ -51,7 +50,7 @@ pub fn process_initialize_merkle_root_upload_config(
     let (merkle_root_upload_config_pubkey, merkle_root_upload_config_bump) =
         MerkleRootUploadConfig::find_program_address(program_id);
 
-    if merkle_root_upload_config_pubkey.ne(merkle_root_upload_config_info.key()) {
+    if merkle_root_upload_config_pubkey.ne(merkle_root_upload_config_info.address()) {
         log!("MerkleRootUploadConfig account is not at the correct PDA");
         return Err(ProgramError::InvalidAccountData);
     }
@@ -68,7 +67,7 @@ pub fn process_initialize_merkle_root_upload_config(
 
     log!(
         "Initializing MerkleRootUploadConfig at address {}",
-        merkle_root_upload_config_info.key()
+        merkle_root_upload_config_info.address().as_array()
     );
 
     create_account(
@@ -82,8 +81,7 @@ pub fn process_initialize_merkle_root_upload_config(
     )?;
 
     let merkle_root_upload_config = unsafe {
-        let merkle_root_upload_config_data =
-            merkle_root_upload_config_info.borrow_mut_data_unchecked();
+        let merkle_root_upload_config_data = merkle_root_upload_config_info.borrow_unchecked_mut();
         merkle_root_upload_config_data[0..8].copy_from_slice(MerkleRootUploadConfig::DISCRIMINATOR);
         load_mut_unchecked::<MerkleRootUploadConfig>(&mut merkle_root_upload_config_data[8..])?
     };

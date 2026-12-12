@@ -1,5 +1,7 @@
+use jito_tip_core::find_program_address;
 use jito_tip_core::transmutable::Transmutable;
-use pinocchio::pubkey::{find_program_address, Pubkey};
+// Aliased so `shank` emits `publicKey` for these fields in the generated IDL.
+use pinocchio::Address as Pubkey;
 use shank::ShankAccount;
 
 use crate::init_bumps::InitBumps;

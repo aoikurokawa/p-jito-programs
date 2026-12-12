@@ -1,10 +1,10 @@
+use jito_tip_core::find_program_address;
 use jito_tip_payment_sdk::error::TipPaymentError;
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
+    cpi::{Seed, Signer},
+    error::ProgramError,
     sysvars::rent::Rent,
+    AccountView, Address,
 };
 use pinocchio_system::instructions::CreateAccount;
 
@@ -20,17 +20,17 @@ impl TipPaymentAccount {
     /// Initialize a [`TipPaymentAccount`]
     pub fn initialize(
         seeds: &[u8],
-        program_id: &Pubkey,
-        account_info: &AccountInfo,
-        payer: &AccountInfo,
-        _system_program: &AccountInfo,
+        program_id: &Address,
+        account_info: &AccountView,
+        payer: &AccountView,
+        _system_program: &AccountView,
         rent: &Rent,
     ) -> Result<u8, ProgramError> {
         let space = Self::SIZE;
 
         // Validate PDA
         let (pubkey, bump) = find_program_address(&[seeds], program_id);
-        if pubkey.ne(account_info.key()) {
+        if pubkey.ne(account_info.address()) {
             return Err(ProgramError::InvalidAccountOwner);
         }
 
@@ -40,7 +40,7 @@ impl TipPaymentAccount {
             return Err(ProgramError::InvalidAccountData);
         }
 
-        let required_lamports = rent.minimum_balance(space);
+        let required_lamports = rent.try_minimum_balance(space)?;
         // let cpi_accounts = anchor_lang::system_program::CreateAccount {
         //     from: payer.to_account_info(),
         //     to: account_info.to_account_info(),
@@ -55,7 +55,7 @@ impl TipPaymentAccount {
 
         // // set the discriminator
         // let mut account_data: std::cell::RefMut<'_, &mut [u8]> =
-        //     account_info.try_borrow_mut_data()?;
+        //     account_info.try_borrow_mut()?;
         // account_data[..TipPaymentAccount::DISCRIMINATOR.len()]
         //     .copy_from_slice(TipPaymentAccount::DISCRIMINATOR);
 
@@ -76,7 +76,10 @@ impl TipPaymentAccount {
 
     /// Drains the tip accounts, leaves enough lamports for rent exemption.
     #[inline(always)]
-    pub fn drain_accounts(rent: &Rent, accounts: &[&AccountInfo]) -> Result<u64, ProgramError> {
+    pub fn drain_accounts(
+        rent: &Rent,
+        accounts: &mut [&mut AccountView],
+    ) -> Result<u64, ProgramError> {
         let mut total_tips: u64 = 0;
         for a in accounts {
             total_tips = total_tips
@@ -88,18 +91,18 @@ impl TipPaymentAccount {
     }
 
     #[inline(always)]
-    fn drain_account(rent: &Rent, account: &AccountInfo) -> Result<u64, ProgramError> {
+    fn drain_account(rent: &Rent, account: &mut AccountView) -> Result<u64, ProgramError> {
         // Tips after rent exemption.
         let tips = account
             .lamports()
-            .checked_sub(rent.minimum_balance(account.data_len()))
+            .checked_sub(rent.try_minimum_balance(account.data_len())?)
             .ok_or(TipPaymentError::ArithmeticError)?;
 
-        let mut lamports = account.try_borrow_mut_lamports()?;
-        *lamports = account
+        let new_lamports = account
             .lamports()
             .checked_sub(tips)
             .ok_or(TipPaymentError::ArithmeticError)?;
+        account.set_lamports(new_lamports);
 
         Ok(tips)
     }
