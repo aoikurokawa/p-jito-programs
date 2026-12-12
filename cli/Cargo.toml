@@ -26,5 +26,11 @@ solana-signature = { workspace = true }
 solana-signer = { workspace = true }
 solana-transaction = { workspace = true }
 
+[dev-dependencies]
+borsh = { workspace = true }
+jito-tip-distribution-sdk = { workspace = true }
+jito-tip-payment-core = { workspace = true }
+jito-tip-payment-sdk = { workspace = true }
+
 [lints]
 workspace = true
