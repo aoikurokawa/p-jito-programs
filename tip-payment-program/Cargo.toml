@@ -7,6 +7,10 @@ edition = { workspace = true }
 crate-type = ["lib", "cdylib"]
 name = "jito_tip_payment_program"
 
+[features]
+# Use the testnet block engine in `ALLOWED_BLOCK_BUILDERS`.
+testnet = []
+
 [dependencies]
 jito-tip-core = { workspace = true }
 jito-tip-payment-core = { workspace = true }
@@ -18,14 +22,18 @@ solana-address = { workspace = true }
 solana-sdk-ids = { workspace = true }
 
 [dev-dependencies]
+solana-account = { workspace = true }
 solana-commitment-config = { workspace = true }
+solana-instruction = { workspace = true }
 solana-keypair = { workspace = true }
 solana-native-token = { workspace = true }
+solana-program = { workspace = true }
 solana-program-test = { workspace = true }
 solana-pubkey = { workspace = true }
 solana-signer = { workspace = true }
 solana-system-interface = { workspace = true }
 solana-transaction = { workspace = true }
+solana-transaction-error = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

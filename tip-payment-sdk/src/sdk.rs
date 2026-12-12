@@ -25,13 +25,16 @@ pub fn initialize_config(
         AccountMeta::new(*tip_payment_account_5, false),
         AccountMeta::new(*tip_payment_account_6, false),
         AccountMeta::new(*tip_payment_account_7, false),
-        AccountMeta::new(*payer, true),
         AccountMeta::new_readonly(solana_system_interface::program::id(), false),
+        AccountMeta::new(*payer, true),
     ];
+    // Discriminator followed by the (ignored) `InitBumps` argument of the original program.
+    let mut data = vec![175, 175, 109, 31, 13, 152, 155, 237];
+    data.extend_from_slice(&[0; 9]);
     Instruction {
         program_id: *program_id,
         accounts,
-        data: vec![175, 175, 109, 31, 13, 152, 155, 237],
+        data,
     }
 }
 
@@ -90,6 +93,7 @@ pub fn change_block_builder(
     tip_payment_account_6: &Pubkey,
     tip_payment_account_7: &Pubkey,
     signer: &Pubkey,
+    block_builder_commission: u64,
 ) -> Instruction {
     let accounts = vec![
         AccountMeta::new(*config, false),
@@ -106,9 +110,11 @@ pub fn change_block_builder(
         AccountMeta::new(*tip_payment_account_7, false),
         AccountMeta::new(*signer, true),
     ];
+    let mut data = vec![134, 80, 38, 137, 165, 21, 114, 123];
+    data.extend_from_slice(&block_builder_commission.to_le_bytes());
     Instruction {
         program_id: *program_id,
         accounts,
-        data: vec![69, 99, 22, 71, 11, 231, 86, 143],
+        data,
     }
 }

@@ -1,6 +1,7 @@
 use pinocchio::{error::ProgramError, Address};
 
-// const MAX_PROOF_SIZE: usize = 32;
+/// Maximum number of nodes in a merkle proof accepted by [`JitoTipDistributionInstruction::Claim`].
+pub const MAX_PROOF_LEN: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -39,8 +40,8 @@ pub enum JitoTipDistributionInstruction {
     /// Close claim status
     CloseClaimStatus,
 
-    /// Close claim status
-    CloseTipDistributionAccount,
+    /// Close tip distribution account
+    CloseTipDistributionAccount { epoch: u64 },
 
     // Claim
     Claim {
@@ -65,176 +66,122 @@ pub enum JitoTipDistributionInstruction {
     MigrateTdaMerkleRootUploadAuthority,
 }
 
+/// Bounds-checked little-endian reader over instruction data.
+struct Reader<'a> {
+    data: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    const fn new(data: &'a [u8]) -> Self {
+        Self { data }
+    }
+
+    fn bytes<const N: usize>(&mut self) -> Result<[u8; N], ProgramError> {
+        let (head, rest) = self
+            .data
+            .split_first_chunk::<N>()
+            .ok_or(ProgramError::InvalidInstructionData)?;
+        self.data = rest;
+        Ok(*head)
+    }
+
+    fn address(&mut self) -> Result<Address, ProgramError> {
+        Ok(Address::new_from_array(self.bytes::<32>()?))
+    }
+
+    fn u8(&mut self) -> Result<u8, ProgramError> {
+        Ok(self.bytes::<1>()?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, ProgramError> {
+        Ok(u16::from_le_bytes(self.bytes::<2>()?))
+    }
+
+    fn u32(&mut self) -> Result<u32, ProgramError> {
+        Ok(u32::from_le_bytes(self.bytes::<4>()?))
+    }
+
+    fn u64(&mut self) -> Result<u64, ProgramError> {
+        Ok(u64::from_le_bytes(self.bytes::<8>()?))
+    }
+}
+
 impl JitoTipDistributionInstruction {
     pub fn try_from_slice(instruction_data: &[u8]) -> Result<Self, ProgramError> {
-        let [discriminator0, discriminator1, discriminator2, discriminator3, discriminator4, discriminator5, discriminator6, discriminator7, remaining @ ..] =
-            instruction_data
-        else {
-            return Err(ProgramError::InvalidInstructionData);
-        };
+        let mut reader = Reader::new(instruction_data);
+        let discriminator = reader.bytes::<8>()?;
 
-        match [
-            discriminator0,
-            discriminator1,
-            discriminator2,
-            discriminator3,
-            discriminator4,
-            discriminator5,
-            discriminator6,
-            discriminator7,
-        ] {
+        match discriminator {
             // Initialize
-            [175, 175, 109, 31, 13, 152, 155, 237] => {
-                let mut authority = Address::default();
-                authority.as_mut().copy_from_slice(&remaining[0..32]);
-
-                let mut expired_funds_account = Address::default();
-                expired_funds_account
-                    .as_mut()
-                    .copy_from_slice(&remaining[32..64]);
-
-                let mut num_epochs_valid = [0; 8];
-                num_epochs_valid.copy_from_slice(&remaining[64..72]);
-
-                let mut max_validator_commission_bps = [0; 2];
-                max_validator_commission_bps.copy_from_slice(&remaining[72..74]);
-
-                Ok(Self::Initialize {
-                    authority,
-                    expired_funds_account,
-                    num_epochs_valid: u64::from_le_bytes(num_epochs_valid),
-                    max_validator_commission_bps: u16::from_le_bytes(max_validator_commission_bps),
-                    bump: remaining[74],
-                })
-            }
+            [175, 175, 109, 31, 13, 152, 155, 237] => Ok(Self::Initialize {
+                authority: reader.address()?,
+                expired_funds_account: reader.address()?,
+                num_epochs_valid: reader.u64()?,
+                max_validator_commission_bps: reader.u16()?,
+                bump: reader.u8()?,
+            }),
 
             // Initialize tip distribution account
-            [120, 191, 25, 182, 111, 49, 179, 55] => {
-                let mut merkle_root_upload_authority = Address::default();
-                merkle_root_upload_authority
-                    .as_mut()
-                    .copy_from_slice(&remaining[0..32]);
+            [120, 191, 25, 182, 111, 49, 179, 55] => Ok(Self::InitializeTipDistributionAccount {
+                merkle_root_upload_authority: reader.address()?,
+                validator_commission_bps: reader.u16()?,
+                bump: reader.u8()?,
+            }),
 
-                let mut validator_commission_bps = [0; 2];
-                validator_commission_bps.copy_from_slice(&remaining[32..34]);
-
-                Ok(Self::InitializeTipDistributionAccount {
-                    merkle_root_upload_authority,
-                    validator_commission_bps: u16::from_le_bytes(validator_commission_bps),
-                    bump: remaining[34],
-                })
-            }
-
-            // Update config
-            [29, 158, 252, 191, 10, 83, 219, 99] => {
-                let mut authority = Address::default();
-                authority.as_mut().copy_from_slice(&remaining[0..32]);
-
-                let mut expired_funds_account = Address::default();
-                expired_funds_account
-                    .as_mut()
-                    .copy_from_slice(&remaining[32..64]);
-
-                let mut num_epochs_valid = [0; 8];
-                num_epochs_valid.copy_from_slice(&remaining[64..72]);
-
-                let mut max_validator_commission_bps = [0; 2];
-                max_validator_commission_bps.copy_from_slice(&remaining[72..74]);
-
-                Ok(Self::UpdateConfig {
-                    authority,
-                    expired_funds_account,
-                    num_epochs_valid: u64::from_be_bytes(num_epochs_valid),
-                    max_validator_commission_bps: u16::from_le_bytes(max_validator_commission_bps),
-                })
-            }
+            // Update config. The argument is a serialized `Config`; its trailing `bump` is ignored.
+            [29, 158, 252, 191, 10, 83, 219, 99] => Ok(Self::UpdateConfig {
+                authority: reader.address()?,
+                expired_funds_account: reader.address()?,
+                num_epochs_valid: reader.u64()?,
+                max_validator_commission_bps: reader.u16()?,
+            }),
 
             // Upload merkle root
-            [70, 3, 110, 29, 199, 190, 205, 176] => {
-                let mut root = [0; 32];
-                root.copy_from_slice(&remaining[0..32]);
-
-                let mut max_total_claim = [0; 8];
-                max_total_claim.copy_from_slice(&remaining[32..40]);
-
-                let mut max_num_nodes = [0; 8];
-                max_num_nodes.copy_from_slice(&remaining[40..48]);
-
-                Ok(Self::UploadMerkleRoot {
-                    root,
-                    max_total_claim: u64::from_le_bytes(max_total_claim),
-                    max_num_nodes: u64::from_le_bytes(max_num_nodes),
-                })
-            }
+            [70, 3, 110, 29, 199, 190, 205, 176] => Ok(Self::UploadMerkleRoot {
+                root: reader.bytes::<32>()?,
+                max_total_claim: reader.u64()?,
+                max_num_nodes: reader.u64()?,
+            }),
 
             // Close claim status
             [163, 214, 191, 165, 245, 188, 17, 185] => Ok(Self::CloseClaimStatus),
 
             // Close tip distribution account
-            [47, 136, 208, 190, 125, 243, 74, 227] => Ok(Self::CloseTipDistributionAccount),
+            [47, 136, 208, 190, 125, 243, 74, 227] => Ok(Self::CloseTipDistributionAccount {
+                epoch: reader.u64()?,
+            }),
 
             // Claim
-            // [62, 198, 214, 193, 213, 159, 108, 210] => {
-            //     let bump = remaining[0];
+            [62, 198, 214, 193, 213, 159, 108, 210] => {
+                let bump = reader.u8()?;
+                let amount = reader.u64()?;
+                let proof_len = reader.u32()? as usize;
+                if proof_len > MAX_PROOF_LEN {
+                    return Err(ProgramError::InvalidInstructionData);
+                }
+                let mut proof = Vec::with_capacity(proof_len);
+                for _ in 0..proof_len {
+                    proof.push(reader.bytes::<32>()?);
+                }
 
-            //     let mut amount = [0; 8];
-            //     amount.copy_from_slice(&remaining[1..9]);
-
-            //     let mut proof_len_bytes = [0; 4];
-            //     proof_len_bytes.copy_from_slice(&remaining[9..13]);
-            //     let proof_len = u32::from_le_bytes(proof_len_bytes) as usize;
-
-            //     // Check if we have enough bytes for all proof elements
-            //     let expected_bytes = 13 + (proof_len * 32);
-            //     if remaining.len() < expected_bytes {
-            //         return Err(ProgramError::InvalidInstructionData);
-            //     }
-
-            //     let mut proof = [[0u8; 32]; MAX_PROOF_SIZE];
-            //     for i in 0..proof_len {
-            //         let start_idx = 13 + (i * 32); // Start after discriminator + bump + amount + proof_len
-            //         let end_idx = start_idx + 32;
-            //         proof[i].copy_from_slice(&remaining[start_idx..end_idx]);
-            //     }
-
-            //     Ok(Self::Claim {
-            //         bump,
-            //         amount: u64::from_le_bytes(amount),
-            //         proof,
-            //     })
-            // }
+                Ok(Self::Claim {
+                    bump,
+                    amount,
+                    proof,
+                })
+            }
 
             // Initialize merkle root upload config
-            [232, 87, 72, 14, 89, 40, 40, 27] => {
-                let mut authority = Address::default();
-                authority.as_mut().copy_from_slice(&remaining[0..32]);
-
-                let mut original_authority = Address::default();
-                original_authority
-                    .as_mut()
-                    .copy_from_slice(&remaining[0..32]);
-
-                Ok(Self::InitializeMerkleRootUploadConfig {
-                    authority,
-                    original_authority,
-                })
-            }
+            [232, 87, 72, 14, 89, 40, 40, 27] => Ok(Self::InitializeMerkleRootUploadConfig {
+                authority: reader.address()?,
+                original_authority: reader.address()?,
+            }),
 
             // Update merkle root upload config
-            [128, 227, 159, 139, 176, 128, 118, 2] => {
-                let mut authority = Address::default();
-                authority.as_mut().copy_from_slice(&remaining[0..32]);
-
-                let mut original_authority = Address::default();
-                original_authority
-                    .as_mut()
-                    .copy_from_slice(&remaining[0..32]);
-
-                Ok(Self::UpdateMerkleRootUploadConfig {
-                    authority,
-                    original_authority,
-                })
-            }
+            [128, 227, 159, 139, 176, 128, 118, 2] => Ok(Self::UpdateMerkleRootUploadConfig {
+                authority: reader.address()?,
+                original_authority: reader.address()?,
+            }),
 
             // Migrate tda merkle root upload authority
             [13, 226, 163, 144, 56, 202, 214, 23] => Ok(Self::MigrateTdaMerkleRootUploadAuthority),

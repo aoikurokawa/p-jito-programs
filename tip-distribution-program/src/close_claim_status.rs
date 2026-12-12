@@ -7,15 +7,13 @@ use pinocchio::{
     AccountView, Address,
 };
 
-/// Anyone can invoke this only after the [TipDistributionAccount] has expired.
-/// This instruction will return any rent back to `claimant` and close the account
+/// Anyone can invoke this only after the [ClaimStatus] has expired.
+/// This instruction will return any rent back to `claim_status_payer` and close the account.
 pub fn process_close_claim_status(
     program_id: &Address,
     accounts: &mut [AccountView],
 ) -> Result<(), ProgramError> {
-    let [config_info, claim_status_info, claim_status_payer_info, claimant_info, tip_distribution_account_info] =
-        accounts
-    else {
+    let [config_info, claim_status_info, claim_status_payer_info] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
 
@@ -24,15 +22,8 @@ pub fn process_close_claim_status(
     }
 
     let claim_status = unsafe {
-        ClaimStatus::load(
-            program_id,
-            claim_status_info,
-            claimant_info.address(),
-            tip_distribution_account_info.address(),
-            false,
-        )?;
-
-        load_unchecked::<ClaimStatus>(&claim_status_info.borrow_unchecked()[8..])?
+        ClaimStatus::load(program_id, claim_status_info, true)?;
+        *load_unchecked::<ClaimStatus>(&claim_status_info.borrow_unchecked()[8..])?
     };
 
     if claim_status
@@ -41,8 +32,11 @@ pub fn process_close_claim_status(
     {
         return Err(ProgramError::InvalidAccountData);
     }
+    if !claim_status_payer_info.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
 
-    // can only claim after claim_status has expired to prevent draining.
+    // can only close after claim_status has expired to prevent draining.
     if Clock::get()?.epoch <= claim_status.expires_at {
         return Err(TipDistributionError::PrematureCloseClaimStatus.into());
     }

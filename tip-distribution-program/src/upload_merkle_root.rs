@@ -1,4 +1,3 @@
-use borsh::{BorshDeserialize, BorshSerialize};
 use jito_tip_core::loader::load_signer;
 use jito_tip_distribution_core::{
     config::Config, merkle_root::MerkleRoot, tip_distribution_account::TipDistributionAccount,
@@ -35,12 +34,8 @@ pub fn process_upload_merkle_root(
 
     load_signer(merkle_root_upload_authority_info, false)?;
 
-    let mut tip_distribution_account = unsafe {
-        TipDistributionAccount::deserialize(
-            &mut tip_distribution_account_info.borrow_unchecked_mut()[8..].as_ref(),
-        )
-        .map_err(|_e| ProgramError::BorshIoError)?
-    };
+    let mut tip_distribution_account =
+        TipDistributionAccount::try_from_account(program_id, tip_distribution_account_info, true)?;
 
     if tip_distribution_account
         .merkle_root_upload_authority
@@ -71,17 +66,8 @@ pub fn process_upload_merkle_root(
         num_nodes_claimed: 0,
     });
 
-    let tip_distribution_account = unsafe {
-        let tip_distribution_account_data = tip_distribution_account_info.borrow_unchecked_mut();
-        let mut writer = &mut tip_distribution_account_data[8..];
-        tip_distribution_account
-            .serialize(&mut writer)
-            .map_err(|_e| ProgramError::BorshIoError)?;
-
-        tip_distribution_account
-    };
-
     tip_distribution_account.validate()?;
+    tip_distribution_account.save(tip_distribution_account_info)?;
 
     Ok(())
 }

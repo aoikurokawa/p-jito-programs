@@ -103,9 +103,9 @@ fn process_instruction(
             log!("Instruction: CloseClaimStatus");
             process_close_claim_status(program_id, accounts)
         }
-        JitoTipDistributionInstruction::CloseTipDistributionAccount => {
+        JitoTipDistributionInstruction::CloseTipDistributionAccount { epoch } => {
             log!("Instruction: CloseTipDistributionAccount");
-            process_close_tip_distribution_account(program_id, accounts)
+            process_close_tip_distribution_account(program_id, accounts, epoch)
         }
 
         JitoTipDistributionInstruction::Claim {

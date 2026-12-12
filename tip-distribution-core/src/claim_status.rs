@@ -4,8 +4,9 @@ use pinocchio_log::log;
 
 use crate::Transmutable;
 
-#[derive(Debug)]
-#[repr(C)]
+/// Packed so the layout matches the Borsh layout written by the original Anchor program.
+#[derive(Clone, Copy, Debug)]
+#[repr(C, packed)]
 pub struct ClaimStatus {
     /// If true, the tokens have been claimed.
     pub is_claimed: bool,
@@ -36,6 +37,7 @@ unsafe impl Transmutable for ClaimStatus {
 }
 
 impl ClaimStatus {
+    pub const SEED: &'static [u8] = b"CLAIM_STATUS";
     pub const DISCRIMINATOR: &'static [u8] = &[22, 183, 249, 157, 247, 95, 150, 96];
 
     /// Find the program address for the PDA
@@ -46,7 +48,7 @@ impl ClaimStatus {
         tip_distribution_account: &Address,
     ) -> (Address, u8) {
         let seeds = [
-            b"CLAIM_STATUS".as_slice(),
+            Self::SEED,
             claimant.as_ref(),
             tip_distribution_account.as_ref(),
         ];
@@ -56,36 +58,27 @@ impl ClaimStatus {
 
     /// Attempts to load the account as [`ClaimStatus`], returning an error if it's not valid.
     ///
+    /// Only the owner and discriminator are checked: an account owned by this program with the
+    /// `ClaimStatus` discriminator can only have been created by `claim`.
+    ///
     /// # Safety
     #[inline(always)]
     pub unsafe fn load(
         program_id: &Address,
         claim_status: &AccountView,
-        claimant: &Address,
-        tip_distribution_account: &Address,
         expect_writable: bool,
     ) -> Result<(), ProgramError> {
         if !claim_status.owned_by(program_id) {
             log!("ClaimStatus has an invalid owner");
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if claim_status.is_data_empty() {
-            log!("ClaimStatus data is empty");
-            return Err(ProgramError::InvalidAccountData);
-        }
         if expect_writable && !claim_status.is_writable() {
             log!("ClaimStatus is not writable");
             return Err(ProgramError::InvalidAccountData);
         }
         let data = claim_status.borrow_unchecked();
-        if data[0..8].ne(Self::DISCRIMINATOR) {
+        if data.len() < 8 || data[0..8].ne(Self::DISCRIMINATOR) {
             log!("ClaimStatus discriminator is invalid");
-            return Err(ProgramError::InvalidAccountData);
-        }
-        let expected_pubkey =
-            Self::find_program_address(program_id, claimant, tip_distribution_account).0;
-        if claim_status.address().ne(&expected_pubkey) {
-            log!("ClaimStatus is not at the correct PDA");
             return Err(ProgramError::InvalidAccountData);
         }
         Ok(())

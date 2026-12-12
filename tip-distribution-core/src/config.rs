@@ -129,7 +129,7 @@ impl Config {
         }
 
         let data = account.borrow_unchecked();
-        if data[0..8].ne(Self::DISCRIMINATOR) {
+        if data.len() < 8 || data[0..8].ne(Self::DISCRIMINATOR) {
             log!("Config account discriminator is invalid");
             return Err(ProgramError::InvalidAccountData);
         }

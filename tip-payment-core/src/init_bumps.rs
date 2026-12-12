@@ -1,6 +1,6 @@
 use shank::ShankType;
 
-#[derive(Debug, Default, Clone, ShankType)]
+#[derive(Debug, Default, Clone, Copy, ShankType)]
 #[repr(C)]
 pub struct InitBumps {
     /// Config

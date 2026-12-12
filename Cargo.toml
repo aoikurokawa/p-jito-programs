@@ -66,6 +66,7 @@ solana-signature = "2.2.0"
 solana-signer = "2.2.0"
 solana-system-interface = "1.0"
 solana-transaction = "2.2.0"
+solana-transaction-error = "2.2.0"
 thiserror = "2.0.12"
 tokio = "1.43.0"
 vote-state = { path = "vote-state", version = "0.0.1" }

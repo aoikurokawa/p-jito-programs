@@ -1,11 +1,12 @@
-use jito_tip_payment_core::{config::Config, load_mut_unchecked};
+use jito_tip_payment_core::config::Config;
+use jito_tip_payment_sdk::error::TipPaymentError;
 use pinocchio::{
     error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
     AccountView, Address,
 };
 
-use crate::handle_payments;
+use crate::{handle_payments, is_invalid_recipient, validate_tip_accounts, ALLOWED_BLOCK_BUILDERS};
 
 /// Changes the block builder.
 ///
@@ -13,33 +14,49 @@ use crate::handle_payments;
 /// this program. In order for the block builder to be changed, all previous tips must have been
 /// drained.
 pub fn process_change_block_builder(
-    _program_id: &Address,
+    program_id: &Address,
     accounts: &mut [AccountView],
     block_builder_commission: u64,
 ) -> Result<(), ProgramError> {
-    let [config, tip_receiver, old_block_builder, new_block_builder, tip_payment_account_0, tip_payment_account_1, tip_payment_account_2, tip_payment_account_3, tip_payment_account_4, tip_payment_account_5, tip_payment_account_6, tip_payment_account_7, _signer] =
+    let [config_info, tip_receiver, old_block_builder, new_block_builder, tip_payment_account_0, tip_payment_account_1, tip_payment_account_2, tip_payment_account_3, tip_payment_account_4, tip_payment_account_5, tip_payment_account_6, tip_payment_account_7, signer] =
         accounts
     else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
 
-    let rent = Rent::get()?;
+    if !signer.is_signer() {
+        return Err(ProgramError::MissingRequiredSignature);
+    }
 
-    // Create PDA signer seeds
-    // let seeds = [
-    //     Seed::from(b"vault"),
-    //     Seed::from(self.accounts.owner.address().as_ref()),
-    //     Seed::from(&self.accounts.bumps),
-    // ];
-    // let signers = [Signer::from(&seeds)];
+    if block_builder_commission > 100 {
+        return Err(TipPaymentError::InvalidFee.into());
+    }
 
-    // Transfer all lamports from vault to owner
-    // Transfer {
-    //     from: self.accounts.vault,
-    //     to: self.accounts.owner,
-    //     lamports: self.accounts.vault.lamports(),
-    // }
-    // .invoke_signed(&signers)?;
+    if is_invalid_recipient(new_block_builder) {
+        return Err(TipPaymentError::InvalidBlockBuilder.into());
+    }
+
+    let new_block_builder_address = *new_block_builder.address();
+    if !ALLOWED_BLOCK_BUILDERS.contains(&(new_block_builder_address, block_builder_commission)) {
+        if ALLOWED_BLOCK_BUILDERS
+            .iter()
+            .any(|(builder, _)| builder.eq(&new_block_builder_address))
+        {
+            return Err(TipPaymentError::InvalidFee.into());
+        }
+        return Err(TipPaymentError::InvalidBlockBuilder.into());
+    }
+
+    let config = unsafe { Config::load_mut(program_id, config_info)? };
+
+    if config.tip_receiver.ne(tip_receiver.address())
+        || config.block_builder.ne(old_block_builder.address())
+    {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    if !tip_receiver.is_writable() || !old_block_builder.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
 
     let tip_accounts = &mut [
         tip_payment_account_0,
@@ -51,20 +68,19 @@ pub fn process_change_block_builder(
         tip_payment_account_6,
         tip_payment_account_7,
     ];
+    validate_tip_accounts(program_id, config, tip_accounts)?;
 
-    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_unchecked_mut())? };
+    let rent = Rent::get()?;
+    handle_payments(
+        &rent,
+        tip_accounts,
+        tip_receiver,
+        old_block_builder,
+        // old block builder commission so new block builder can't rug the old one
+        config.block_builder_commission_pct,
+    )?;
 
-    unsafe {
-        handle_payments(
-            &rent,
-            tip_accounts,
-            tip_receiver,
-            old_block_builder,
-            config.block_builder_commission_pct,
-        )?;
-    }
-
-    config.block_builder = *new_block_builder.address();
+    config.block_builder = new_block_builder_address;
     config.block_builder_commission_pct = block_builder_commission;
 
     Ok(())

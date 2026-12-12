@@ -1,6 +1,6 @@
 use jito_tip_core::{close_program_account, loader::load_signer};
 use jito_tip_distribution_core::{
-    config::Config, load_mut_unchecked, tip_distribution_account::TipDistributionAccount,
+    config::Config, load_unchecked, tip_distribution_account::TipDistributionAccount,
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
@@ -15,6 +15,7 @@ use pinocchio::{
 pub fn process_close_tip_distribution_account(
     program_id: &Address,
     accounts: &mut [AccountView],
+    epoch: u64,
 ) -> Result<(), ProgramError> {
     let [config_info, expired_funds_account_info, tip_distribution_account_info, validator_vote_account_info, signer] =
         accounts
@@ -22,36 +23,29 @@ pub fn process_close_tip_distribution_account(
         return Err(ProgramError::NotEnoughAccountKeys);
     };
 
-    let current_epoch = Clock::get()?.epoch;
-
     let config = unsafe {
         Config::load(program_id, config_info, false)?;
-        load_mut_unchecked::<Config>(&mut config_info.borrow_unchecked_mut()[8..])?
+        load_unchecked::<Config>(&config_info.borrow_unchecked()[8..])?
     };
 
-    // `AccountView` is a `Copy` handle to the runtime account; borrowing the data through a copy
-    // keeps `tip_distribution_account_info` usable while the deserialized account is alive.
-    let mut tip_distribution_account_view = *tip_distribution_account_info;
-    let tip_distribution_account = unsafe {
-        TipDistributionAccount::load(
-            program_id,
-            tip_distribution_account_info,
-            validator_vote_account_info.address(),
-            current_epoch,
-            false,
-        )?;
-        load_mut_unchecked::<TipDistributionAccount>(
-            &mut tip_distribution_account_view.borrow_unchecked_mut()[8..],
-        )?
-    };
+    let tip_distribution_account = TipDistributionAccount::load(
+        program_id,
+        tip_distribution_account_info,
+        validator_vote_account_info.address(),
+        epoch,
+        true,
+    )?;
 
-    load_signer(signer, false)?;
+    load_signer(signer, true)?;
 
     if config
         .expired_funds_account
         .ne(expired_funds_account_info.address())
     {
         return Err(TipDistributionError::Unauthorized.into());
+    }
+    if !expired_funds_account_info.is_writable() || !validator_vote_account_info.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
     }
 
     if Clock::get()?.epoch <= tip_distribution_account.expires_at {
@@ -65,8 +59,13 @@ pub fn process_close_tip_distribution_account(
 
     tip_distribution_account.validate()?;
 
+    // Return the rent-exempt lamports to the validator.
     unsafe {
-        close_program_account(program_id, tip_distribution_account_info, signer)?;
+        close_program_account(
+            program_id,
+            tip_distribution_account_info,
+            validator_vote_account_info,
+        )?;
     }
 
     Ok(())

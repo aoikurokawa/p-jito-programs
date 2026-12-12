@@ -7,7 +7,6 @@ use pinocchio::{
     AccountView, Address,
 };
 use pinocchio_log::log;
-use pinocchio_system::instructions::Transfer;
 
 use crate::{merkle_root::MerkleRoot, Transmutable};
 
@@ -83,8 +82,12 @@ impl TipDistributionAccount {
         Ok(())
     }
 
+    /// Moves all lamports above the rent-exempt minimum from `from` to `to`.
     #[inline(always)]
-    pub fn claim_expired(from: &AccountView, to: &AccountView) -> Result<u64, ProgramError> {
+    pub fn claim_expired(
+        from: &mut AccountView,
+        to: &mut AccountView,
+    ) -> Result<u64, ProgramError> {
         let rent = Rent::get()?;
         let min_rent_lamports = rent.try_minimum_balance(from.data_len())?;
 
@@ -98,34 +101,74 @@ impl TipDistributionAccount {
     }
 
     #[inline(always)]
-    pub fn claim(from: &AccountView, to: &AccountView, amount: u64) -> Result<(), ProgramError> {
+    pub fn claim(
+        from: &mut AccountView,
+        to: &mut AccountView,
+        amount: u64,
+    ) -> Result<(), ProgramError> {
         Self::transfer_lamports(from, to, amount)
     }
 
+    /// Moves lamports directly. `from` is owned by this program, so the System Program can't be
+    /// used to debit it.
     #[inline(always)]
     fn transfer_lamports(
-        from: &AccountView,
-        to: &AccountView,
+        from: &mut AccountView,
+        to: &mut AccountView,
         amount: u64,
     ) -> Result<(), ProgramError> {
-        Transfer {
-            from,
-            to,
-            lamports: amount,
-        }
-        .invoke()?;
         // debit lamports
-        // *from.try_borrow_mut_lamports()? = from
-        //     .lamports()
-        //     .checked_sub(amount)
-        //     .ok_or(TipDistributionError::ArithmeticError)?;
+        let from_lamports = from
+            .lamports()
+            .checked_sub(amount)
+            .ok_or(TipDistributionError::ArithmeticError)?;
+        from.set_lamports(from_lamports);
+
         // credit lamports
-        // to.try_borrow_mut_lamports()? = to
-        //     .lamports()
-        //     .checked_add(amount)
-        //     .ok_or(TipDistributionError::ArithmeticError)?;
+        let to_lamports = to
+            .lamports()
+            .checked_add(amount)
+            .ok_or(TipDistributionError::ArithmeticError)?;
+        to.set_lamports(to_lamports);
 
         Ok(())
+    }
+
+    /// Validates the owner, discriminator and (optionally) writability of a
+    /// [`TipDistributionAccount`] and deserializes it.
+    ///
+    /// The PDA is not checked: an account owned by this program with the
+    /// `TipDistributionAccount` discriminator can only have been created by
+    /// `initialize_tip_distribution_account`.
+    pub fn try_from_account(
+        program_id: &Address,
+        account: &AccountView,
+        expect_writable: bool,
+    ) -> Result<Self, ProgramError> {
+        if !account.owned_by(program_id) {
+            log!("TipDistributionAccount has an invalid owner");
+            return Err(ProgramError::InvalidAccountOwner);
+        }
+        if expect_writable && !account.is_writable() {
+            log!("TipDistributionAccount is not writable");
+            return Err(ProgramError::InvalidAccountData);
+        }
+
+        let data = account.try_borrow()?;
+        if data.len() < 8 || data[0..8].ne(Self::DISCRIMINATOR) {
+            log!("TipDistributionAccount discriminator is invalid");
+            return Err(ProgramError::InvalidAccountData);
+        }
+
+        Self::deserialize(&mut &data[8..]).map_err(|_| ProgramError::InvalidAccountData)
+    }
+
+    /// Serializes `self` into the account data, after the discriminator.
+    pub fn save(&self, account: &mut AccountView) -> Result<(), ProgramError> {
+        let mut data = account.try_borrow_mut()?;
+        let mut writer = data.get_mut(8..).ok_or(ProgramError::AccountDataTooSmall)?;
+        self.serialize(&mut writer)
+            .map_err(|_| ProgramError::AccountDataTooSmall)
     }
 
     /// Find the program address for the PDA
@@ -145,40 +188,26 @@ impl TipDistributionAccount {
         find_program_address(&seeds, program_id)
     }
 
-    /// Attempts to load the account as [`TipDistributionAccount`], returning an error if it's not valid.
-    ///
-    /// # Safety
+    /// Validates a [`TipDistributionAccount`] (see [`Self::try_from_account`]) and also checks
+    /// that it's the PDA for `validator_vote_account` and `epoch`.
     #[inline(always)]
-    pub unsafe fn load(
+    pub fn load(
         program_id: &Address,
         tip_distribution_account: &AccountView,
         validator_vote_account: &Address,
         epoch: u64,
         expect_writable: bool,
-    ) -> Result<(), ProgramError> {
-        if !tip_distribution_account.owned_by(program_id) {
-            log!("TipDistributionAccount has an invalid owner");
-            return Err(ProgramError::InvalidAccountOwner);
-        }
-        if tip_distribution_account.is_data_empty() {
-            log!("TipDistributionAccount data is empty");
-            return Err(ProgramError::InvalidAccountData);
-        }
-        if expect_writable && !tip_distribution_account.is_writable() {
-            log!("TipDistributionAccount is not writable");
-            return Err(ProgramError::InvalidAccountData);
-        }
-        let data = tip_distribution_account.borrow_unchecked();
-        if data[0..8].ne(Self::DISCRIMINATOR) {
-            log!("TipDistributionAccount discriminator is invalid");
-            return Err(ProgramError::InvalidAccountData);
-        }
+    ) -> Result<Self, ProgramError> {
+        let account =
+            Self::try_from_account(program_id, tip_distribution_account, expect_writable)?;
+
         let expected_pubkey =
             Self::find_program_address(program_id, validator_vote_account, epoch).0;
         if tip_distribution_account.address().ne(&expected_pubkey) {
             log!("TipDistributionAccount is not at the correct PDA");
-            return Err(ProgramError::InvalidAccountData);
+            return Err(ProgramError::InvalidSeeds);
         }
-        Ok(())
+
+        Ok(account)
     }
 }

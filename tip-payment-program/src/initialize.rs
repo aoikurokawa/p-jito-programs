@@ -1,8 +1,5 @@
 use jito_tip_core::find_program_address;
-use jito_tip_core::{
-    loader::{load_signer, load_system_account, load_system_program},
-    transmutable::Transmutable,
-};
+use jito_tip_core::loader::{load_signer, load_system_account, load_system_program};
 use jito_tip_payment_core::{
     config::Config, init_bumps::InitBumps, load_mut_unchecked,
     tip_payment_account::TipPaymentAccount,
@@ -47,10 +44,13 @@ pub fn process_initialize(
 
     let rent = Rent::get()?;
 
-    let space = Config::LEN;
+    let space = Config::SIZE;
     let required_lamports = rent.try_minimum_balance(space)?;
 
-    let (_config_pubkey, config_bump) = find_program_address(&[CONFIG_ACCOUNT_SEED], program_id);
+    let (config_pubkey, config_bump) = find_program_address(&[CONFIG_ACCOUNT_SEED], program_id);
+    if config_pubkey.ne(config.address()) {
+        return Err(ProgramError::InvalidSeeds);
+    }
 
     let bindings = [config_bump];
     let seeds = [Seed::from(CONFIG_ACCOUNT_SEED), Seed::from(&bindings)];
@@ -64,7 +64,11 @@ pub fn process_initialize(
     }
     .invoke_signed(&signers)?;
 
-    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_unchecked_mut())? };
+    let config = unsafe {
+        let data = config.borrow_unchecked_mut();
+        data[..8].copy_from_slice(&Config::DISCRIMINATOR);
+        load_mut_unchecked::<Config>(&mut data[8..])?
+    };
     config.tip_receiver = *payer.address();
     config.block_builder = *payer.address();
 
