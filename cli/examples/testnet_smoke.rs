@@ -59,7 +59,8 @@ impl Ctx {
         let mut all: Vec<&Keypair> = vec![&self.payer];
         all.extend_from_slice(signers);
         let blockhash = self.rpc.get_latest_blockhash()?;
-        let tx = Transaction::new_signed_with_payer(ixs, Some(&self.payer.pubkey()), &all, blockhash);
+        let tx =
+            Transaction::new_signed_with_payer(ixs, Some(&self.payer.pubkey()), &all, blockhash);
         match self.rpc.send_and_confirm_transaction(&tx) {
             Ok(sig) => {
                 println!("  ok   {label}: {sig}");
@@ -74,7 +75,8 @@ impl Ctx {
         let mut all: Vec<&Keypair> = vec![&self.payer];
         all.extend_from_slice(signers);
         let blockhash = self.rpc.get_latest_blockhash()?;
-        let tx = Transaction::new_signed_with_payer(ixs, Some(&self.payer.pubkey()), &all, blockhash);
+        let tx =
+            Transaction::new_signed_with_payer(ixs, Some(&self.payer.pubkey()), &all, blockhash);
         match self.rpc.simulate_transaction(&tx)?.value.err {
             Some(err) => {
                 println!("  ok   {label} rejected: {err:?}");
@@ -183,8 +185,8 @@ fn payment(ctx: &Ctx) -> Result<()> {
     let attacker = Pubkey::new_unique();
     let change_tip_receiver = |old: &Pubkey, new: &Pubkey, builder: &Pubkey| {
         jito_tip_payment_sdk::sdk::change_tip_receiver(
-            &ctx.pay, &config, old, new, builder, &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
-            &t[6], &t[7], &me,
+            &ctx.pay, &config, old, new, builder, &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6],
+            &t[7], &me,
         )
     };
     ctx.expect_fail(
@@ -214,8 +216,21 @@ fn payment(ctx: &Ctx) -> Result<()> {
     let builder: Pubkey = ALLOWED_BLOCK_BUILDER.parse()?;
     let change_block_builder = |new: &Pubkey, commission: u64| {
         jito_tip_payment_sdk::sdk::change_block_builder(
-            &ctx.pay, &config, &new_receiver, &me, new, &t[0], &t[1], &t[2], &t[3], &t[4],
-            &t[5], &t[6], &t[7], &me, commission,
+            &ctx.pay,
+            &config,
+            &new_receiver,
+            &me,
+            new,
+            &t[0],
+            &t[1],
+            &t[2],
+            &t[3],
+            &t[4],
+            &t[5],
+            &t[6],
+            &t[7],
+            &me,
+            commission,
         )
     };
     ctx.expect_fail(
@@ -281,7 +296,10 @@ fn distribution_phase1(ctx: &Ctx) -> Result<()> {
     ensure!(cfg.max_validator_commission_bps == 5_000);
 
     let mruc = ctx
-        .pda(&ctx.dist, &[MerkleRootUploadConfig::ROOT_UPLOAD_CONFIG_SEED])
+        .pda(
+            &ctx.dist,
+            &[MerkleRootUploadConfig::ROOT_UPLOAD_CONFIG_SEED],
+        )
         .0;
     ctx.send(
         "initialize_merkle_root_upload_config",
@@ -342,7 +360,10 @@ fn distribution_phase1(ctx: &Ctx) -> Result<()> {
         &[],
     )?;
     let account = ctx.read_tda(&tda)?;
-    ensure!(same(account.merkle_root_upload_authority, &override_authority));
+    ensure!(same(
+        account.merkle_root_upload_authority,
+        &override_authority
+    ));
 
     ctx.send(
         "deposit 0.05 SOL of tips into the TDA",
@@ -413,11 +434,7 @@ fn distribution_phase2(ctx: &Ctx) -> Result<()> {
     let root = ctx.read_tda(&tda)?.merkle_root.unwrap();
     ensure!(root.total_funds_claimed == CLAIM_AMOUNT && root.num_nodes_claimed == 1);
     println!("       claimant {claimant} received {CLAIM_AMOUNT} lamports");
-    ctx.expect_fail(
-        "claim twice",
-        &[claim(CLAIM_AMOUNT)],
-        &[&upload_authority],
-    )?;
+    ctx.expect_fail("claim twice", &[claim(CLAIM_AMOUNT)], &[&upload_authority])?;
     Ok(())
 }
 
