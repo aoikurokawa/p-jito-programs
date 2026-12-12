@@ -9,11 +9,10 @@ use jito_tip_distribution_core::{
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    program_error::ProgramError,
-    pubkey::Pubkey,
+    cpi::{Seed, Signer},
+    error::ProgramError,
     sysvars::{clock::Clock, rent::Rent, Sysvar},
+    AccountView, Address,
 };
 use pinocchio_log::log;
 // use vote_state::VoteState;
@@ -21,9 +20,9 @@ use pinocchio_log::log;
 /// Initialize a new [TipDistributionAccount] associated with the given validator vote key
 /// and current epoch.
 pub fn process_initialize_tip_distribution_account(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    merkle_root_upload_authority: Pubkey,
+    program_id: &Address,
+    accounts: &mut [AccountView],
+    merkle_root_upload_authority: Address,
     validator_commission_bps: u16,
     bump: u8,
 ) -> Result<(), ProgramError> {
@@ -38,7 +37,7 @@ pub fn process_initialize_tip_distribution_account(
 
     let cfg = unsafe {
         Config::load(program_id, config_info, false)?;
-        load_unchecked::<Config>(&config_info.borrow_data_unchecked()[8..])?
+        load_unchecked::<Config>(&config_info.borrow_unchecked()[8..])?
     };
 
     if validator_commission_bps > cfg.max_validator_commission_bps {
@@ -52,7 +51,7 @@ pub fn process_initialize_tip_distribution_account(
 
     // unsafe {
     //     let validator_vote_state = VoteState::deserialize(validator_vote_account_info)?;
-    //     if validator_vote_state.node_pubkey.ne(signer_info.key()) {
+    //     if validator_vote_state.node_pubkey.ne(signer_info.address()) {
     //         return Err(TipDistributionError::Unauthorized.into());
     //     }
     // }
@@ -67,11 +66,11 @@ pub fn process_initialize_tip_distribution_account(
     let (tip_distribution_account_pubkey, tip_distribution_account_bump) =
         TipDistributionAccount::find_program_address(
             program_id,
-            validator_vote_account_info.key(),
+            validator_vote_account_info.address(),
             current_epoch,
         );
 
-    if tip_distribution_account_pubkey.ne(tip_distribution_account_info.key()) {
+    if tip_distribution_account_pubkey.ne(tip_distribution_account_info.address()) {
         log!("TipDistributionAccount account is not at the correct PDA");
         return Err(ProgramError::InvalidAccountData);
     }
@@ -82,7 +81,7 @@ pub fn process_initialize_tip_distribution_account(
     let current_epoch_bytes = current_epoch.to_le_bytes();
     let tip_distribution_account_seeds = [
         Seed::from(b"TIP_DISTRIBUTION_ACCOUNT".as_slice()),
-        Seed::from(validator_vote_account_info.key().as_ref()),
+        Seed::from(validator_vote_account_info.address().as_ref()),
         Seed::from(current_epoch_bytes.as_slice()),
         Seed::from(tip_distribution_account_bump_slice.as_slice()),
     ];
@@ -100,12 +99,11 @@ pub fn process_initialize_tip_distribution_account(
     )?;
 
     let tip_distribution_account = unsafe {
-        let tip_distribution_account_data =
-            tip_distribution_account_info.borrow_mut_data_unchecked();
+        let tip_distribution_account_data = tip_distribution_account_info.borrow_unchecked_mut();
         tip_distribution_account_data[0..8].copy_from_slice(TipDistributionAccount::DISCRIMINATOR);
 
         let account = TipDistributionAccount::new(
-            *validator_vote_account_info.key(),
+            *validator_vote_account_info.address(),
             current_epoch,
             validator_commission_bps,
             merkle_root_upload_authority,

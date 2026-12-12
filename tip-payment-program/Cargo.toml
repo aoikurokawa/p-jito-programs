@@ -12,8 +12,9 @@ jito-tip-core = { workspace = true }
 jito-tip-payment-core = { workspace = true }
 jito-tip-payment-sdk = { workspace = true }
 pinocchio = { workspace = true }
-pinocchio-pubkey = { workspace = true }
+pinocchio-log = { workspace = true }
 pinocchio-system = { workspace = true }
+solana-address = { workspace = true }
 solana-sdk-ids = { workspace = true }
 
 [dev-dependencies]

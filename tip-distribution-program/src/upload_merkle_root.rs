@@ -5,10 +5,9 @@ use jito_tip_distribution_core::{
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
-    account_info::AccountInfo,
-    program_error::ProgramError,
-    pubkey::Pubkey,
+    error::ProgramError,
     sysvars::{clock::Clock, Sysvar},
+    AccountView, Address,
 };
 
 /// Uploads a merkle root to the provided [TipDistributionAccount].
@@ -17,8 +16,8 @@ use pinocchio::{
 /// no funds have already been claimed. Only the `merkle_root_upload_authority` has the
 /// authority to invoke.
 pub fn process_upload_merkle_root(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    program_id: &Address,
+    accounts: &mut [AccountView],
     root: [u8; 32],
     max_total_claim: u64,
     max_num_nodes: u64,
@@ -38,14 +37,14 @@ pub fn process_upload_merkle_root(
 
     let mut tip_distribution_account = unsafe {
         TipDistributionAccount::deserialize(
-            &mut tip_distribution_account_info.borrow_mut_data_unchecked()[8..].as_ref(),
+            &mut tip_distribution_account_info.borrow_unchecked_mut()[8..].as_ref(),
         )
         .map_err(|_e| ProgramError::BorshIoError)?
     };
 
     if tip_distribution_account
         .merkle_root_upload_authority
-        .ne(merkle_root_upload_authority_info.key())
+        .ne(merkle_root_upload_authority_info.address())
     {
         return Err(TipDistributionError::Unauthorized.into());
     }
@@ -73,8 +72,7 @@ pub fn process_upload_merkle_root(
     });
 
     let tip_distribution_account = unsafe {
-        let tip_distribution_account_data =
-            tip_distribution_account_info.borrow_mut_data_unchecked();
+        let tip_distribution_account_data = tip_distribution_account_info.borrow_unchecked_mut();
         let mut writer = &mut tip_distribution_account_data[8..];
         tip_distribution_account
             .serialize(&mut writer)

@@ -1,9 +1,7 @@
 use claim::process_claim;
 use jito_tip_distribution_sdk::instruction::JitoTipDistributionInstruction;
-use pinocchio::{
-    account_info::AccountInfo, entrypoint, msg, program_error::ProgramError, pubkey::Pubkey,
-    ProgramResult,
-};
+use pinocchio::{entrypoint, error::ProgramError, AccountView, Address, ProgramResult};
+use pinocchio_log::log;
 
 use crate::{
     close_claim_status::process_close_claim_status,
@@ -30,12 +28,12 @@ mod upload_merkle_root;
 
 entrypoint!(process_instruction);
 
-// pinocchio_pubkey::declare_id!("4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7");
-pinocchio_pubkey::declare_id!("3vgVYgJxqFKF2cFYHV4GPBUnLynCJYmKizq9DRmZmTUf");
+// pinocchio::address::declare_id!("4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7");
+pinocchio::address::declare_id!("3vgVYgJxqFKF2cFYHV4GPBUnLynCJYmKizq9DRmZmTUf");
 
 fn process_instruction(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    program_id: &Address,
+    accounts: &mut [AccountView],
     instruction_data: &[u8],
 ) -> ProgramResult {
     if *program_id != id() {
@@ -52,7 +50,7 @@ fn process_instruction(
             max_validator_commission_bps,
             bump,
         } => {
-            msg!("Instruction: InitializeConfig");
+            log!("Instruction: InitializeConfig");
             process_initialize(
                 program_id,
                 accounts,
@@ -68,7 +66,7 @@ fn process_instruction(
             validator_commission_bps,
             bump,
         } => {
-            msg!("Instruction: InitializeTipDistributionAccount");
+            log!("Instruction: InitializeTipDistributionAccount");
             process_initialize_tip_distribution_account(
                 program_id,
                 accounts,
@@ -83,7 +81,7 @@ fn process_instruction(
             num_epochs_valid,
             max_validator_commission_bps,
         } => {
-            msg!("Instruction: UpdateConfig");
+            log!("Instruction: UpdateConfig");
             process_update_config(
                 program_id,
                 accounts,
@@ -98,15 +96,15 @@ fn process_instruction(
             max_total_claim,
             max_num_nodes,
         } => {
-            msg!("Instruction: UploadMerkleRoot");
+            log!("Instruction: UploadMerkleRoot");
             process_upload_merkle_root(program_id, accounts, root, max_total_claim, max_num_nodes)
         }
         JitoTipDistributionInstruction::CloseClaimStatus => {
-            msg!("Instruction: CloseClaimStatus");
+            log!("Instruction: CloseClaimStatus");
             process_close_claim_status(program_id, accounts)
         }
         JitoTipDistributionInstruction::CloseTipDistributionAccount => {
-            msg!("Instruction: CloseTipDistributionAccount");
+            log!("Instruction: CloseTipDistributionAccount");
             process_close_tip_distribution_account(program_id, accounts)
         }
 
@@ -115,7 +113,7 @@ fn process_instruction(
             amount,
             proof,
         } => {
-            msg!("Instruction: Claim");
+            log!("Instruction: Claim");
             process_claim(program_id, accounts, bump, amount, proof)
         }
 
@@ -123,7 +121,7 @@ fn process_instruction(
             authority,
             original_authority,
         } => {
-            msg!("Instruction: InitializeMerkleRootUploadConfig");
+            log!("Instruction: InitializeMerkleRootUploadConfig");
             process_initialize_merkle_root_upload_config(
                 program_id,
                 accounts,
@@ -135,7 +133,7 @@ fn process_instruction(
             authority,
             original_authority,
         } => {
-            msg!("Instruction: UpdateMerkleRootUploadConfig");
+            log!("Instruction: UpdateMerkleRootUploadConfig");
             process_update_merkle_root_upload_config(
                 program_id,
                 accounts,
@@ -144,7 +142,7 @@ fn process_instruction(
             )
         }
         JitoTipDistributionInstruction::MigrateTdaMerkleRootUploadAuthority => {
-            msg!("Instruction: MigrateTdaMerkleRootUploadAuthority");
+            log!("Instruction: MigrateTdaMerkleRootUploadAuthority");
             process_migrate_tda_merkle_root_upload_authority(program_id, accounts)
         }
     }

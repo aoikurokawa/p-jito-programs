@@ -1,4 +1,4 @@
-use pinocchio::program_error::ProgramError;
+use pinocchio::error::ProgramError;
 use shank::ShankInstruction;
 
 #[derive(Clone, Debug, PartialEq, Eq, ShankInstruction)]
@@ -52,7 +52,7 @@ pub enum JitoTipPaymentInstruction {
 }
 
 impl JitoTipPaymentInstruction {
-    pub fn try_from_slice(instruction_data: &[u8]) -> Result<Self, ProgramError> {
+    pub const fn try_from_slice(instruction_data: &[u8]) -> Result<Self, ProgramError> {
         let [discriminator0, discriminator1, discriminator2, discriminator3, discriminator4, discriminator5, discriminator6, discriminator7, remaining @ ..] =
             instruction_data
         else {

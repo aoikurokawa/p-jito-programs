@@ -4,9 +4,9 @@ use initialize::process_initialize;
 use jito_tip_payment_core::{fees::Fees, tip_payment_account::TipPaymentAccount};
 use jito_tip_payment_sdk::{error::TipPaymentError, instruction::JitoTipPaymentInstruction};
 use pinocchio::{
-    account_info::AccountInfo, entrypoint, msg, program_error::ProgramError, pubkey::Pubkey,
-    sysvars::rent::Rent, ProgramResult,
+    entrypoint, error::ProgramError, sysvars::rent::Rent, AccountView, Address, ProgramResult,
 };
+use pinocchio_log::log;
 use solana_sdk_ids::{
     bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, loader_v4, native_loader,
     secp256r1_program,
@@ -19,8 +19,8 @@ mod initialize;
 entrypoint!(process_instruction);
 // nostd_panic_handler!();
 
-// pinocchio_pubkey::declare_id!("T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt");
-pinocchio_pubkey::declare_id!("3YsnULkzMZ3pJcN1zX2uSyDRdY1RKKhiC32QvhPoUJ3c");
+// pinocchio::address::declare_id!("T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt");
+pinocchio::address::declare_id!("3YsnULkzMZ3pJcN1zX2uSyDRdY1RKKhiC32QvhPoUJ3c");
 
 /// We've decided to hardcode the seeds, effectively meaning the following PDAs owned by this program are singleton.
 ///
@@ -39,8 +39,8 @@ pub const TIP_ACCOUNT_SEED_7: &[u8] = b"TIP_ACCOUNT_7";
 
 #[inline(always)]
 pub fn process_instruction(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    program_id: &Address,
+    accounts: &mut [AccountView],
     instruction_data: &[u8],
 ) -> ProgramResult {
     if *program_id != id() {
@@ -51,33 +51,36 @@ pub fn process_instruction(
 
     match instruction {
         JitoTipPaymentInstruction::Initialize => {
-            msg!("Instruction: InitializeConfig");
+            log!("Instruction: InitializeConfig");
             process_initialize(program_id, accounts)
         }
         JitoTipPaymentInstruction::ChangeTipReceiver => {
-            msg!("Instruction: ChangeTipReceiver");
+            log!("Instruction: ChangeTipReceiver");
             process_change_tip_receiver(program_id, accounts)
         }
         JitoTipPaymentInstruction::ChangeBlockBuilder {
             block_builder_commission,
         } => {
-            msg!("Instruction: ChangeBlockBuilder");
+            log!("Instruction: ChangeBlockBuilder");
             process_change_block_builder(program_id, accounts, block_builder_commission)
         }
     }
 }
 
 #[inline(always)]
-unsafe fn is_program(account: &AccountInfo) -> bool {
-    account.owner() == &bpf_loader::id().to_bytes()
-        || *account.owner() == bpf_loader_deprecated::id().to_bytes()
-        || *account.owner() == bpf_loader_upgradeable::id().to_bytes()
-        || *account.owner() == loader_v4::id().to_bytes()
-        || *account.owner() == native_loader::id().to_bytes()
+unsafe fn is_program(account: &AccountView) -> bool {
+    let owner = account.owner().to_bytes();
+    let address = account.address().to_bytes();
 
-        || *account.key() == native_loader::id().to_bytes()
+    owner == bpf_loader::id().to_bytes()
+        || owner == bpf_loader_deprecated::id().to_bytes()
+        || owner == bpf_loader_upgradeable::id().to_bytes()
+        || owner == loader_v4::id().to_bytes()
+        || owner == native_loader::id().to_bytes()
+
+        || address == native_loader::id().to_bytes()
         // can remove once feature enable_secp256r1_precompile gets activated
-        || *account.key() == secp256r1_program::id().to_bytes()
+        || address == secp256r1_program::id().to_bytes()
 
     // note: SIMD-0162 will remove support for this flag: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0162-remove-accounts-executable-flag-checks.md
     // || account.executable
@@ -89,9 +92,9 @@ unsafe fn is_program(account: &AccountInfo) -> bool {
 #[inline(always)]
 unsafe fn transfer_or_credit_tip_pda(
     rent: &Rent,
-    receiver: &AccountInfo,
+    receiver: &mut AccountView,
     transfer_amount: u64,
-    tip_pda_fallback: &AccountInfo,
+    tip_pda_fallback: &mut AccountView,
 ) -> Result<u64, ProgramError> {
     let balance_post_transfer = receiver
         .lamports()
@@ -106,7 +109,7 @@ unsafe fn transfer_or_credit_tip_pda(
         && !is_program(receiver);
 
     if can_transfer {
-        *receiver.try_borrow_mut_lamports()? = balance_post_transfer;
+        receiver.set_lamports(balance_post_transfer);
         // Transfer {
         //     from:
         //     to:
@@ -119,7 +122,7 @@ unsafe fn transfer_or_credit_tip_pda(
             .lamports()
             .checked_add(transfer_amount)
             .ok_or(TipPaymentError::ArithmeticError)?;
-        *tip_pda_fallback.try_borrow_mut_lamports()? = new_tip_pda_balance;
+        tip_pda_fallback.set_lamports(new_tip_pda_balance);
         Ok(0)
     }
 }
@@ -130,9 +133,9 @@ unsafe fn transfer_or_credit_tip_pda(
 #[inline(always)]
 unsafe fn handle_payments(
     rent: &Rent,
-    tip_accounts: &[&AccountInfo],
-    tip_receiver: &AccountInfo,
-    block_builder: &AccountInfo,
+    tip_accounts: &mut [&mut AccountView],
+    tip_receiver: &mut AccountView,
+    block_builder: &mut AccountView,
     block_builder_commission_percent: u64,
 ) -> Result<(), ProgramError> {
     let total_tips = TipPaymentAccount::drain_accounts(rent, tip_accounts)?;
@@ -147,12 +150,14 @@ unsafe fn handle_payments(
             rent,
             tip_receiver,
             tip_receiver_fee_lamports,
-            tip_accounts.first().unwrap(),
+            tip_accounts
+                .first_mut()
+                .ok_or(ProgramError::NotEnoughAccountKeys)?,
         )?;
         if amount_transferred_to_tip_receiver == 0 {
             // msg!(
             //     "WARN: did not transfer tip receiver lamports to {:?}",
-            //     tip_receiver.key()
+            //     tip_receiver.address()
             // );
         }
         amount_transferred_to_tip_receiver
@@ -165,12 +170,14 @@ unsafe fn handle_payments(
             rent,
             block_builder,
             block_builder_fee_lamports,
-            tip_accounts.first().unwrap(),
+            tip_accounts
+                .first_mut()
+                .ok_or(ProgramError::NotEnoughAccountKeys)?,
         )?;
         if amount_transferred_to_block_builder == 0 {
             // msg!(
             //     "WARN: did not transfer block builder lamports to {:?}",
-            //     block_builder.key()
+            //     block_builder.address()
             // );
         }
         amount_transferred_to_block_builder
@@ -180,14 +187,14 @@ unsafe fn handle_payments(
 
     if amount_transferred_to_tip_receiver > 0 || amount_transferred_to_block_builder > 0 {
         let _tip_receiver = if amount_transferred_to_tip_receiver > 0 {
-            tip_receiver.key()
+            tip_receiver.address()
         } else {
-            &Pubkey::default()
+            &Address::default()
         };
         let _block_builder = if amount_transferred_to_block_builder > 0 {
-            block_builder.key()
+            block_builder.address()
         } else {
-            &Pubkey::default()
+            &Address::default()
         };
 
         // emit!(TipsClaimed {

@@ -1,7 +1,7 @@
 #![no_std]
 
 use jito_tip_core::transmutable::Transmutable;
-use pinocchio::program_error::ProgramError;
+use pinocchio::error::ProgramError;
 
 pub mod config;
 pub mod fees;

@@ -4,14 +4,14 @@ use jito_tip_distribution_core::{
     merkle_root_upload_config::MerkleRootUploadConfig,
 };
 use jito_tip_distribution_sdk::error::TipDistributionError;
-use pinocchio::{account_info::AccountInfo, program_error::ProgramError, pubkey::Pubkey};
+use pinocchio::{error::ProgramError, AccountView, Address};
 
 /// Update merkle_root_upload_config fields. Only the [MerkleRootUploadConfig] authority can invoke this.
 pub fn process_update_merkle_root_upload_config(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    authority: Pubkey,
-    original_authority: Pubkey,
+    program_id: &Address,
+    accounts: &mut [AccountView],
+    authority: Address,
+    original_authority: Address,
 ) -> Result<(), ProgramError> {
     let [config_info, merkle_root_upload_config_info, authority_info, system_program_info] =
         accounts
@@ -21,11 +21,11 @@ pub fn process_update_merkle_root_upload_config(
 
     let config = unsafe {
         Config::load(program_id, config_info, false)?;
-        load_unchecked::<Config>(&config_info.borrow_data_unchecked()[8..])?
+        load_unchecked::<Config>(&config_info.borrow_unchecked()[8..])?
     };
 
     // Call the authorize function
-    if config.authority.ne(authority_info.key()) {
+    if config.authority.ne(authority_info.address()) {
         return Err(TipDistributionError::Unauthorized.into());
     }
 
@@ -35,7 +35,7 @@ pub fn process_update_merkle_root_upload_config(
     let merkle_root_upload_config = unsafe {
         MerkleRootUploadConfig::load(program_id, merkle_root_upload_config_info, true)?;
         load_mut_unchecked::<MerkleRootUploadConfig>(
-            &mut merkle_root_upload_config_info.borrow_mut_data_unchecked()[8..],
+            &mut merkle_root_upload_config_info.borrow_unchecked_mut()[8..],
         )?
     };
 

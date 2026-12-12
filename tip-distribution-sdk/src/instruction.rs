@@ -1,4 +1,4 @@
-use pinocchio::{program_error::ProgramError, pubkey::Pubkey};
+use pinocchio::{error::ProgramError, Address};
 
 // const MAX_PROOF_SIZE: usize = 32;
 
@@ -7,8 +7,8 @@ use pinocchio::{program_error::ProgramError, pubkey::Pubkey};
 pub enum JitoTipDistributionInstruction {
     /// Initialize
     Initialize {
-        authority: Pubkey,
-        expired_funds_account: Pubkey,
+        authority: Address,
+        expired_funds_account: Address,
         num_epochs_valid: u64,
         max_validator_commission_bps: u16,
         bump: u8,
@@ -16,15 +16,15 @@ pub enum JitoTipDistributionInstruction {
 
     /// Initialize Tip Distribution Account
     InitializeTipDistributionAccount {
-        merkle_root_upload_authority: Pubkey,
+        merkle_root_upload_authority: Address,
         validator_commission_bps: u16,
         bump: u8,
     },
 
     /// Update config
     UpdateConfig {
-        authority: Pubkey,
-        expired_funds_account: Pubkey,
+        authority: Address,
+        expired_funds_account: Address,
         num_epochs_valid: u64,
         max_validator_commission_bps: u16,
     },
@@ -51,14 +51,14 @@ pub enum JitoTipDistributionInstruction {
 
     /// Initialize merkle root upload config
     InitializeMerkleRootUploadConfig {
-        authority: Pubkey,
-        original_authority: Pubkey,
+        authority: Address,
+        original_authority: Address,
     },
 
     /// Initialize merkle root upload config
     UpdateMerkleRootUploadConfig {
-        authority: Pubkey,
-        original_authority: Pubkey,
+        authority: Address,
+        original_authority: Address,
     },
 
     /// Initialize merkle root upload config
@@ -85,11 +85,13 @@ impl JitoTipDistributionInstruction {
         ] {
             // Initialize
             [175, 175, 109, 31, 13, 152, 155, 237] => {
-                let mut authority: Pubkey = [0; 32];
-                authority.copy_from_slice(&remaining[0..32]);
+                let mut authority = Address::default();
+                authority.as_mut().copy_from_slice(&remaining[0..32]);
 
-                let mut expired_funds_account: Pubkey = [0; 32];
-                expired_funds_account.copy_from_slice(&remaining[32..64]);
+                let mut expired_funds_account = Address::default();
+                expired_funds_account
+                    .as_mut()
+                    .copy_from_slice(&remaining[32..64]);
 
                 let mut num_epochs_valid = [0; 8];
                 num_epochs_valid.copy_from_slice(&remaining[64..72]);
@@ -108,8 +110,10 @@ impl JitoTipDistributionInstruction {
 
             // Initialize tip distribution account
             [120, 191, 25, 182, 111, 49, 179, 55] => {
-                let mut merkle_root_upload_authority: Pubkey = [0; 32];
-                merkle_root_upload_authority.copy_from_slice(&remaining[0..32]);
+                let mut merkle_root_upload_authority = Address::default();
+                merkle_root_upload_authority
+                    .as_mut()
+                    .copy_from_slice(&remaining[0..32]);
 
                 let mut validator_commission_bps = [0; 2];
                 validator_commission_bps.copy_from_slice(&remaining[32..34]);
@@ -123,11 +127,13 @@ impl JitoTipDistributionInstruction {
 
             // Update config
             [29, 158, 252, 191, 10, 83, 219, 99] => {
-                let mut authority: Pubkey = [0; 32];
-                authority.copy_from_slice(&remaining[0..32]);
+                let mut authority = Address::default();
+                authority.as_mut().copy_from_slice(&remaining[0..32]);
 
-                let mut expired_funds_account: Pubkey = [0; 32];
-                expired_funds_account.copy_from_slice(&remaining[32..64]);
+                let mut expired_funds_account = Address::default();
+                expired_funds_account
+                    .as_mut()
+                    .copy_from_slice(&remaining[32..64]);
 
                 let mut num_epochs_valid = [0; 8];
                 num_epochs_valid.copy_from_slice(&remaining[64..72]);
@@ -200,11 +206,13 @@ impl JitoTipDistributionInstruction {
 
             // Initialize merkle root upload config
             [232, 87, 72, 14, 89, 40, 40, 27] => {
-                let mut authority: Pubkey = [0; 32];
-                authority.copy_from_slice(&remaining[0..32]);
+                let mut authority = Address::default();
+                authority.as_mut().copy_from_slice(&remaining[0..32]);
 
-                let mut original_authority: Pubkey = [0; 32];
-                original_authority.copy_from_slice(&remaining[0..32]);
+                let mut original_authority = Address::default();
+                original_authority
+                    .as_mut()
+                    .copy_from_slice(&remaining[0..32]);
 
                 Ok(Self::InitializeMerkleRootUploadConfig {
                     authority,
@@ -214,11 +222,13 @@ impl JitoTipDistributionInstruction {
 
             // Update merkle root upload config
             [128, 227, 159, 139, 176, 128, 118, 2] => {
-                let mut authority: Pubkey = [0; 32];
-                authority.copy_from_slice(&remaining[0..32]);
+                let mut authority = Address::default();
+                authority.as_mut().copy_from_slice(&remaining[0..32]);
 
-                let mut original_authority: Pubkey = [0; 32];
-                original_authority.copy_from_slice(&remaining[0..32]);
+                let mut original_authority = Address::default();
+                original_authority
+                    .as_mut()
+                    .copy_from_slice(&remaining[0..32]);
 
                 Ok(Self::UpdateMerkleRootUploadConfig {
                     authority,

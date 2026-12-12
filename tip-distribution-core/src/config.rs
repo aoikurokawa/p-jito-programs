@@ -1,10 +1,7 @@
+use jito_tip_core::find_program_address;
 use jito_tip_distribution_sdk::error::TipDistributionError;
-use pinocchio::{
-    account_info::AccountInfo,
-    msg,
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
-};
+use pinocchio::{error::ProgramError, AccountView, Address};
+use pinocchio_log::log;
 
 use crate::Transmutable;
 
@@ -13,11 +10,11 @@ use crate::Transmutable;
 #[repr(C)]
 pub struct Config {
     /// Account with authority over this PDA.
-    pub authority: Pubkey,
+    pub authority: Address,
 
     /// We want to expire funds after some time so that validators can be refunded the rent.
     /// Expired funds will get transferred to this account.
-    pub expired_funds_account: Pubkey,
+    pub expired_funds_account: Address,
 
     /// Specifies the number of epochs a merkle root is valid for before expiring.
     pub num_epochs_valid: u64,
@@ -41,8 +38,8 @@ impl Config {
     /// Initialize a [`Config`]
     #[inline(always)]
     pub const fn new(
-        authority: Pubkey,
-        expired_funds_account: Pubkey,
+        authority: Address,
+        expired_funds_account: Address,
         num_epochs_valid: u64,
         max_validator_commission_bps: u16,
         bump: u8,
@@ -62,18 +59,18 @@ impl Config {
         const MAX_VALIDATOR_COMMISSION_BPS: u16 = 10000;
 
         if self.num_epochs_valid == 0 || self.num_epochs_valid > MAX_NUM_EPOCHS_VALID {
-            msg!("num_epochs should be more than 0 and less than 10");
+            log!("num_epochs should be more than 0 and less than 10");
             return Err(TipDistributionError::AccountValidationFailure);
         }
 
         if self.max_validator_commission_bps > MAX_VALIDATOR_COMMISSION_BPS {
-            msg!("max_validator_commission_bps should be less than 10000");
+            log!("max_validator_commission_bps should be less than 10000");
             return Err(TipDistributionError::AccountValidationFailure);
         }
 
-        let default_pubkey = Pubkey::default();
+        let default_pubkey = Address::default();
         if self.expired_funds_account == default_pubkey || self.authority == default_pubkey {
-            msg!("expired_funds_account should not default pubkey");
+            log!("expired_funds_account should not default pubkey");
             return Err(TipDistributionError::AccountValidationFailure);
         }
 
@@ -90,11 +87,11 @@ impl Config {
     /// # Arguments
     /// * `program_id` - The program ID
     /// # Returns
-    /// * `Pubkey` - The program address
+    /// * `Address` - The program address
     /// * `u8` - The bump seed
     /// * `Vec<Vec<u8>>` - The seeds used to generate the PDA
     #[inline(always)]
-    pub fn find_program_address(program_id: &Pubkey) -> (Pubkey, u8, Vec<Vec<u8>>) {
+    pub fn find_program_address(program_id: &Address) -> (Address, u8, Vec<Vec<u8>>) {
         let seeds = Self::seeds();
         let seeds_iter: Vec<&[u8]> = seeds.iter().map(|s| s.as_slice()).collect();
         let (pda, bump) = find_program_address(&seeds_iter, program_id);
@@ -114,30 +111,33 @@ impl Config {
     /// # Safety
     #[inline(always)]
     pub unsafe fn load(
-        program_id: &Pubkey,
-        account: &AccountInfo,
+        program_id: &Address,
+        account: &AccountView,
         expect_writable: bool,
     ) -> Result<(), ProgramError> {
-        if account.owner().ne(program_id) {
-            msg!("Config account has an invalid owner");
+        if !account.owned_by(program_id) {
+            log!("Config account has an invalid owner");
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if account.data_is_empty() {
-            msg!("Config account data is empty");
+        if account.is_data_empty() {
+            log!("Config account data is empty");
             return Err(ProgramError::InvalidAccountData);
         }
         if expect_writable && !account.is_writable() {
-            msg!("Config account is not writable");
+            log!("Config account is not writable");
             return Err(ProgramError::InvalidAccountData);
         }
 
-        let data = account.borrow_data_unchecked();
+        let data = account.borrow_unchecked();
         if data[0..8].ne(Self::DISCRIMINATOR) {
-            msg!("Config account discriminator is invalid");
+            log!("Config account discriminator is invalid");
             return Err(ProgramError::InvalidAccountData);
         }
-        if account.key().ne(&Self::find_program_address(program_id).0) {
-            msg!("Config account is not at the correct PDA");
+        if account
+            .address()
+            .ne(&Self::find_program_address(program_id).0)
+        {
+            log!("Config account is not at the correct PDA");
             return Err(ProgramError::InvalidAccountData);
         }
         Ok(())

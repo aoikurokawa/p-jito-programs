@@ -6,20 +6,19 @@ use jito_tip_core::{
 use jito_tip_distribution_core::{config::Config, load_mut_unchecked};
 use jito_tip_distribution_sdk::error::TipDistributionError;
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    program_error::ProgramError,
-    pubkey::Pubkey,
+    cpi::{Seed, Signer},
+    error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
+    AccountView, Address,
 };
 use pinocchio_log::log;
 
 /// Initialize a singleton instance of the [Config] account.
 pub fn process_initialize(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    authority: Pubkey,
-    expired_funds_account: Pubkey,
+    program_id: &Address,
+    accounts: &mut [AccountView],
+    authority: Address,
+    expired_funds_account: Address,
     num_epochs_valid: u64,
     max_validator_commission_bps: u16,
     bump: u8,
@@ -38,7 +37,7 @@ pub fn process_initialize(
 
     let (config_pubkey, config_bump, mut config_seeds) = Config::find_program_address(program_id);
     config_seeds.push(vec![config_bump]);
-    if config_pubkey.ne(config_info.key()) {
+    if config_pubkey.ne(config_info.address()) {
         log!("Config account is not at the correct PDA");
         return Err(ProgramError::InvalidAccountData);
     }
@@ -49,7 +48,10 @@ pub fn process_initialize(
         .collect();
     let signers = [Signer::from(seeds.as_slice())];
 
-    log!("Initializing Config at address {}", config_info.key());
+    log!(
+        "Initializing Config at address {}",
+        config_info.address().as_array()
+    );
     create_account(
         initializer_info,
         config_info,
@@ -61,7 +63,7 @@ pub fn process_initialize(
     )?;
 
     let cfg = unsafe {
-        let config_data = config_info.borrow_mut_data_unchecked();
+        let config_data = config_info.borrow_unchecked_mut();
         config_data[0..8].copy_from_slice(Config::DISCRIMINATOR);
         load_mut_unchecked::<Config>(&mut config_data[8..])?
     };

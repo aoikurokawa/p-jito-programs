@@ -1,9 +1,6 @@
-use pinocchio::{
-    account_info::AccountInfo,
-    msg,
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
-};
+use jito_tip_core::find_program_address;
+use pinocchio::{error::ProgramError, AccountView, Address};
+use pinocchio_log::log;
 
 use crate::Transmutable;
 
@@ -14,10 +11,10 @@ pub struct ClaimStatus {
     pub is_claimed: bool,
 
     /// Authority that claimed the tokens. Allows for delegated rewards claiming.
-    pub claimant: Pubkey,
+    pub claimant: Address,
 
     /// The payer who created the claim.
-    pub claim_status_payer: Pubkey,
+    pub claim_status_payer: Address,
 
     /// When the funds were claimed.
     pub slot_claimed_at: u64,
@@ -44,10 +41,10 @@ impl ClaimStatus {
     /// Find the program address for the PDA
     #[inline(always)]
     pub fn find_program_address(
-        program_id: &Pubkey,
-        claimant: &Pubkey,
-        tip_distribution_account: &Pubkey,
-    ) -> (Pubkey, u8) {
+        program_id: &Address,
+        claimant: &Address,
+        tip_distribution_account: &Address,
+    ) -> (Address, u8) {
         let seeds = [
             b"CLAIM_STATUS".as_slice(),
             claimant.as_ref(),
@@ -62,33 +59,33 @@ impl ClaimStatus {
     /// # Safety
     #[inline(always)]
     pub unsafe fn load(
-        program_id: &Pubkey,
-        claim_status: &AccountInfo,
-        claimant: &Pubkey,
-        tip_distribution_account: &Pubkey,
+        program_id: &Address,
+        claim_status: &AccountView,
+        claimant: &Address,
+        tip_distribution_account: &Address,
         expect_writable: bool,
     ) -> Result<(), ProgramError> {
-        if claim_status.owner().ne(program_id) {
-            msg!("ClaimStatus has an invalid owner");
+        if !claim_status.owned_by(program_id) {
+            log!("ClaimStatus has an invalid owner");
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if claim_status.data_is_empty() {
-            msg!("ClaimStatus data is empty");
+        if claim_status.is_data_empty() {
+            log!("ClaimStatus data is empty");
             return Err(ProgramError::InvalidAccountData);
         }
         if expect_writable && !claim_status.is_writable() {
-            msg!("ClaimStatus is not writable");
+            log!("ClaimStatus is not writable");
             return Err(ProgramError::InvalidAccountData);
         }
-        let data = claim_status.borrow_data_unchecked();
+        let data = claim_status.borrow_unchecked();
         if data[0..8].ne(Self::DISCRIMINATOR) {
-            msg!("ClaimStatus discriminator is invalid");
+            log!("ClaimStatus discriminator is invalid");
             return Err(ProgramError::InvalidAccountData);
         }
         let expected_pubkey =
             Self::find_program_address(program_id, claimant, tip_distribution_account).0;
-        if claim_status.key().ne(&expected_pubkey) {
-            msg!("ClaimStatus is not at the correct PDA");
+        if claim_status.address().ne(&expected_pubkey) {
+            log!("ClaimStatus is not at the correct PDA");
             return Err(ProgramError::InvalidAccountData);
         }
         Ok(())

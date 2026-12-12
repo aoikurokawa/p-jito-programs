@@ -1,3 +1,4 @@
+use jito_tip_core::find_program_address;
 use jito_tip_core::{
     loader::{load_signer, load_system_account, load_system_program},
     transmutable::Transmutable,
@@ -7,11 +8,10 @@ use jito_tip_payment_core::{
     tip_payment_account::TipPaymentAccount,
 };
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    program_error::ProgramError,
-    pubkey::{find_program_address, Pubkey},
+    cpi::{Seed, Signer},
+    error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
+    AccountView, Address,
 };
 use pinocchio_system::instructions::CreateAccount;
 
@@ -22,8 +22,8 @@ use crate::{
 };
 
 pub fn process_initialize(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    program_id: &Address,
+    accounts: &mut [AccountView],
 ) -> Result<(), ProgramError> {
     let [config, tip_payment_account_0, tip_payment_account_1, tip_payment_account_2, tip_payment_account_3, tip_payment_account_4, tip_payment_account_5, tip_payment_account_6, tip_payment_account_7, system_program, payer] =
         accounts
@@ -48,7 +48,7 @@ pub fn process_initialize(
     let rent = Rent::get()?;
 
     let space = Config::LEN;
-    let required_lamports = rent.minimum_balance(space);
+    let required_lamports = rent.try_minimum_balance(space)?;
 
     let (_config_pubkey, config_bump) = find_program_address(&[CONFIG_ACCOUNT_SEED], program_id);
 
@@ -64,9 +64,9 @@ pub fn process_initialize(
     }
     .invoke_signed(&signers)?;
 
-    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_mut_data_unchecked())? };
-    config.tip_receiver = *payer.key();
-    config.block_builder = *payer.key();
+    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_unchecked_mut())? };
+    config.tip_receiver = *payer.address();
+    config.block_builder = *payer.address();
 
     let mut bumps = InitBumps {
         config: config_bump,

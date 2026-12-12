@@ -247,7 +247,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -290,7 +290,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[instruction],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -332,7 +332,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -394,7 +394,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -560,7 +560,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -595,7 +595,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -629,7 +629,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -664,7 +664,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -712,7 +712,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 
@@ -788,7 +788,7 @@ impl TipDistributionCliHandler {
         let tx = Transaction::new_signed_with_payer(
             &[ix],
             Some(&self.keypair.pubkey()),
-            &[self.keypair.clone()],
+            std::slice::from_ref(&self.keypair),
             blockhash,
         );
 

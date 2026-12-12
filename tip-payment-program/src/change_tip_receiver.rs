@@ -1,9 +1,8 @@
 use jito_tip_payment_core::{config::Config, load_mut_unchecked};
 use pinocchio::{
-    account_info::AccountInfo,
-    program_error::ProgramError,
-    pubkey::Pubkey,
+    error::ProgramError,
     sysvars::{rent::Rent, Sysvar},
+    AccountView, Address,
 };
 
 use crate::handle_payments;
@@ -11,8 +10,8 @@ use crate::handle_payments;
 /// Validator should invoke this instruction before executing any transactions that contain tips.
 /// Validator should also ensure it calls it if there's a fork detected.
 pub fn process_change_tip_receiver(
-    _program_id: &Pubkey,
-    accounts: &[AccountInfo],
+    _program_id: &Address,
+    accounts: &mut [AccountView],
 ) -> Result<(), ProgramError> {
     let [config, old_tip_receiver, new_tip_receiver, block_builder, tip_payment_account_0, tip_payment_account_1, tip_payment_account_2, tip_payment_account_3, tip_payment_account_4, tip_payment_account_5, tip_payment_account_6, tip_payment_account_7, _signer] =
         accounts
@@ -25,7 +24,7 @@ pub fn process_change_tip_receiver(
     // Create PDA signer seeds
     // let seeds = [
     //     Seed::from(b"vault"),
-    //     Seed::from(self.accounts.owner.key().as_ref()),
+    //     Seed::from(self.accounts.owner.address().as_ref()),
     //     Seed::from(&self.accounts.bumps),
     // ];
     // let signers = [Signer::from(&seeds)];
@@ -38,7 +37,7 @@ pub fn process_change_tip_receiver(
     // }
     // .invoke_signed(&signers)?;
 
-    let tip_accounts = &[
+    let tip_accounts = &mut [
         tip_payment_account_0,
         tip_payment_account_1,
         tip_payment_account_2,
@@ -49,7 +48,7 @@ pub fn process_change_tip_receiver(
         tip_payment_account_7,
     ];
 
-    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_mut_data_unchecked())? };
+    let config = unsafe { load_mut_unchecked::<Config>(config.borrow_unchecked_mut())? };
 
     unsafe {
         handle_payments(
@@ -61,7 +60,7 @@ pub fn process_change_tip_receiver(
         )?;
     }
 
-    config.tip_receiver = *new_tip_receiver.key();
+    config.tip_receiver = *new_tip_receiver.address();
 
     Ok(())
 }
