@@ -42,7 +42,8 @@ build-release:
 # Build Solana BPF/SBF programs
 .PHONY: build-sbf
 build-sbf:
-	$(CARGO_SBF)
+	$(CARGO_SBF) --manifest-path tip-payment-program/Cargo.toml
+	$(CARGO_SBF) --manifest-path tip-distribution-program/Cargo.toml
 
 # Run tests
 test:

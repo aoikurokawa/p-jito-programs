@@ -29,7 +29,7 @@ mod upload_merkle_root;
 entrypoint!(process_instruction);
 
 // pinocchio::address::declare_id!("4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7");
-pinocchio::address::declare_id!("3vgVYgJxqFKF2cFYHV4GPBUnLynCJYmKizq9DRmZmTUf");
+pinocchio::address::declare_id!("4KYHXpzdZWTDZfDVMSum5b6GNRd97X8nEgE8sRimgCU3");
 
 fn process_instruction(
     program_id: &Address,

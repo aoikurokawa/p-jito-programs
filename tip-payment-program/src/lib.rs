@@ -20,7 +20,7 @@ entrypoint!(process_instruction);
 // nostd_panic_handler!();
 
 // pinocchio::address::declare_id!("T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt");
-pinocchio::address::declare_id!("3YsnULkzMZ3pJcN1zX2uSyDRdY1RKKhiC32QvhPoUJ3c");
+pinocchio::address::declare_id!("HSN53QR9W7KZq9C9NycrHEi6ffFbTC69SMGUvHBSfLgD");
 
 /// We've decided to hardcode the seeds, effectively meaning the following PDAs owned by this program are singleton.
 ///
